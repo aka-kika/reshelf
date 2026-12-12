@@ -67,11 +67,7 @@ Copy a GitHub link and press **⌘V** anywhere in the window (or paste into **�
 **⌘K** is also the search: with an empty field it lists your recent searches and the repos you added last, and typing searches the whole shelf: names, descriptions, categories, tags and your notes.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-search-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-search-light.png">
-    <img src="assets/reshelf-search-light.png" alt="reshelf: the search panel over the window, with a field that says Search repos or paste a GitHub link, a Recently Searched list and the recently added repos" width="900">
-  </picture>
+  <img src="assets/reshelf-search-dark.png" alt="reshelf: the search panel over the window, with a field that says Search repos or paste a GitHub link, a Recently Searched list and the recently added repos, in dark mode" width="900">
 </p>
 
 On Macs with Apple Intelligence, **Capture Assist** can fill in use cases, a note and tags right after you save, and a one-click backfill fills entries that have none. It runs on the device, needs no key, and never overwrites what you typed (Settings → Capture → Capture Assist).
@@ -88,11 +84,7 @@ On Macs with Apple Intelligence, **Capture Assist** can fill in use cases, a not
 Right-click any repo for its shelf, the UI mark, its folder and Clone Repo, with the license on short lines right under it:
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-menu-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-menu-light.png">
-    <img src="assets/reshelf-menu-light.png" alt="reshelf: the right-click menu on tiptap, with four icons on top (Top Shelf books, The Collector, Yard Sale tag, the UI brush), Folder, Clone Repo with its license line (MIT: permissive. Fine to reuse. Keep its copyright notice and license text with the code.) and Remove from Catalog" width="900">
-  </picture>
+  <img src="assets/reshelf-menu-light.png" alt="reshelf: the right-click menu on tiptap, with four icons on top (Top Shelf books, The Collector, Yard Sale tag, the UI brush), Folder, Clone Repo with its license line (MIT: permissive. Fine to reuse. Keep its copyright notice and license text with the code.) and Remove from Catalog" width="900">
 </p>
 
 | Shortcut | Action |
@@ -125,11 +117,7 @@ Right-click a repo → **Clone Repo**. Full clones land at `~/reshelf/repos/<Cat
 A read-only `git ls-remote` tells you which clones are behind. **Pull** updates one, **Check Clones for Updates** (⌘⇧U) sweeps them all, and right-click a folder → **Pull Repos** updates one project's clones. Remove Local Clone moves a clone to the Trash.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-cloned-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-cloned-light.png">
-    <img src="assets/reshelf-cloned-light.png" alt="reshelf: the Cloned filter with three cloned repos, and the inspector's Local Copy saying Up to date, with Reveal in Finder and Open in" width="900">
-  </picture>
+  <img src="assets/reshelf-cloned-dark.png" alt="reshelf: the Cloned filter with three cloned repos, and the inspector's Local Copy saying Up to date, with Reveal in Finder and Open in, in dark mode" width="900">
 </p>
 
 ## Licenses in plain words
@@ -144,11 +132,7 @@ Every license falls in one of four groups, and reshelf and its agent skill use t
 Cloning to read is fine for every repo. The license line sits beside every Clone button (inspector and right-click menu), and before you clone a repo that is not permissive, reshelf says its license and asks once. Repos with no clear license are never offered as fits. An ⓘ next to any license explains in plain language what you can do and what you must do.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-license-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-license-light.png">
-    <img src="assets/reshelf-license-light.png" alt="reshelf: the inspector for an AGPL-3.0 repo, with a box saying share-alike, read and learn, its code goes only into a project under a license that allows it, and the same line beside Clone Repo" width="900">
-  </picture>
+  <img src="assets/reshelf-license-light.png" alt="reshelf: the inspector for an AGPL-3.0 repo, with a box saying share-alike, read and learn, its code goes only into a project under a license that allows it, and the same line beside Clone Repo" width="900">
 </p>
 
 ## See what fits your own projects
@@ -156,11 +140,7 @@ Cloning to read is fine for every repo. The license line sits beside every Clone
 Press the **+** next to **My Repos** and tick your GitHub repos. Click one and the list shows the repos on your shelf that fit it, best first, each with a one-line **Why it fits** in the inspector, written on your Mac by Apple Intelligence (on a Mac without it, the line names the words they share). Fits run only when you ask (adding a repo, **New Fits**, **Analyze All Fits**), never in the background. **Settings → Fits** sets how many, same language only, recently updated, and hiding GPL, AGPL or archived repos.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-fits-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-fits-light.png">
-    <img src="assets/reshelf-fits-light.png" alt="reshelf: the fits of the sample repo quiet-notes, tiptap first with a dot for new, then swiftui-introspect, swift-composable-architecture and excalidraw, each with its shelf; the inspector opens with Why it fits quiet-notes" width="900">
-  </picture>
+  <img src="assets/reshelf-fits-dark.png" alt="reshelf: the fits of the sample repo quiet-notes, tiptap first with a dot for new, then swiftui-introspect, swift-composable-architecture and excalidraw, each with its shelf; the inspector opens with Why it fits quiet-notes, in dark mode" width="900">
 </p>
 
 Your agent reads the same list (`shelf.py fits`), and once it has checked a repo's fits it hides the ones that do not fit, so the next session starts from what is left.
@@ -175,11 +155,7 @@ reshelf ships an **agent skill** in [`extras/reshelf-skill`](extras/reshelf-skil
 - **Any other agent:** **Save Copy…** saves the same folder (`SKILL.md`, its README and the scripts `shelf.py` and `shelf-map.sh`, with the copy's own folder written into `SKILL.md`) wherever you pick. Point your agent's instructions at `SKILL.md`; it needs Python 3 and, for reading READMEs and stars, the GitHub CLI.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-settings-skill-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-settings-skill-light.png">
-    <img src="assets/reshelf-settings-skill-light.png" alt="reshelf: the Settings Library tab, with Clones (clone folder, last updated dates) and Agent Skill with Install for Claude Code and Save Copy for other agents" width="480">
-  </picture>
+  <img src="assets/reshelf-settings-skill-light.png" alt="reshelf: the Settings Library tab, with Clones (clone folder, last updated dates) and Agent Skill with Install for Claude Code and Save Copy for other agents" width="480">
 </p>
 
 The skill looks at your **Top Shelf** first, then **The Collector** (never the Yard Sale), reads the source of cloned repos or the README of the others, says each repo's license group before anything about reuse, recommends the best fit, and clones a pick only after you say yes ([README](extras/reshelf-skill/README.md)).
@@ -196,11 +172,7 @@ When your agent uses code from a shelf repo in one of your projects, it does two
 A repo is marked only when its code goes into your project, after the license check: a repo with no clear license or a limited-use license is never marked, and a share-alike one only when your project's license allows it. Learning from a repo without copying its code leaves no mark.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-reshelfed-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-reshelfed-light.png">
-    <img src="assets/reshelf-reshelfed-light.png" alt="reshelf: the Reshelfed list (swiftui-introspect, tiptap, stats and gum, each with the owl beside its name); the inspector for tiptap ends with UI: You like its look and Reshelfed in quiet-notes" width="900">
-  </picture>
+  <img src="assets/reshelf-reshelfed-dark.png" alt="reshelf: the Reshelfed list (swiftui-introspect, tiptap, stats and gum, each with the owl beside its name); the inspector for tiptap ends with UI: You like its look and Reshelfed in quiet-notes, in dark mode" width="900">
 </p>
 
 Built something that talks to reshelf, like a script or another integration? Open an issue or a pull request with a link, or add it under `extras/`.
