@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/reshelf-icon.png" alt="reshelf app icon: an owl whose eyes are angle brackets" width="128" height="128">
+  <img src="assets/reshelf-icon.png" alt="reshelf: the app icon, an owl whose eyes are angle brackets" width="128" height="128">
 </p>
 
 <h1 align="center">reshelf</h1>
@@ -178,7 +178,7 @@ reshelf ships an **agent skill** in [`extras/reshelf-skill`](extras/reshelf-skil
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-settings-skill-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-settings-skill-light.png">
-    <img src="assets/reshelf-settings-skill-light.png" alt="reshelf's Settings, Library tab: Clones (clone folder, last updated dates) and Agent Skill with Install for Claude Code and Save Copy for other agents" width="480">
+    <img src="assets/reshelf-settings-skill-light.png" alt="reshelf: the Settings Library tab, with Clones (clone folder, last updated dates) and Agent Skill with Install for Claude Code and Save Copy for other agents" width="480">
   </picture>
 </p>
 
