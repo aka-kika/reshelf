@@ -70,7 +70,7 @@ Copy a GitHub link and press **âŒ˜V** anywhere in the window (or paste into **âŒ
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-search-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-search-light.png">
-    <img src="assets/reshelf-search-light.png" alt="reshelf's search panel over the window: a field that says Search repos or paste a GitHub link, a Recently Searched list and the recently added repos" width="900">
+    <img src="assets/reshelf-search-light.png" alt="reshelf: the search panel over the window, with a field that says Search repos or paste a GitHub link, a Recently Searched list and the recently added repos" width="900">
   </picture>
 </p>
 
@@ -91,7 +91,7 @@ Right-click any repo for its shelf, the UI mark, its folder and Clone Repo, with
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-menu-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-menu-light.png">
-    <img src="assets/reshelf-menu-light.png" alt="reshelf's right-click menu on tiptap: four icons on top (Top Shelf books, The Collector, Yard Sale tag, the UI brush), Folder, Clone Repo with MIT: permissive. Fine to reuse. Keep its copyright notice and license text with the code. on short lines, and Remove from Catalog" width="900">
+    <img src="assets/reshelf-menu-light.png" alt="reshelf: the right-click menu on tiptap, with four icons on top (Top Shelf books, The Collector, Yard Sale tag, the UI brush), Folder, Clone Repo with its license line (MIT: permissive. Fine to reuse. Keep its copyright notice and license text with the code.) and Remove from Catalog" width="900">
   </picture>
 </p>
 
@@ -128,7 +128,7 @@ A read-only `git ls-remote` tells you which clones are behind. **Pull** updates 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-cloned-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-cloned-light.png">
-    <img src="assets/reshelf-cloned-light.png" alt="reshelf's Cloned filter: three cloned repos, and the inspector's Local Copy saying Up to date, with Reveal in Finder and Open in" width="900">
+    <img src="assets/reshelf-cloned-light.png" alt="reshelf: the Cloned filter with three cloned repos, and the inspector's Local Copy saying Up to date, with Reveal in Finder and Open in" width="900">
   </picture>
 </p>
 
@@ -147,7 +147,7 @@ Cloning to read is fine for every repo. The license line sits beside every Clone
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-license-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-license-light.png">
-    <img src="assets/reshelf-license-light.png" alt="reshelf's inspector for an AGPL-3.0 repo: a box saying share-alike, read and learn, its code goes only into a project under a license that allows it, and the same line beside Clone Repo" width="900">
+    <img src="assets/reshelf-license-light.png" alt="reshelf: the inspector for an AGPL-3.0 repo, with a box saying share-alike, read and learn, its code goes only into a project under a license that allows it, and the same line beside Clone Repo" width="900">
   </picture>
 </p>
 
@@ -159,7 +159,7 @@ Press the **+** next to **My Repos** and tick your GitHub repos. Click one and t
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-fits-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-fits-light.png">
-    <img src="assets/reshelf-fits-light.png" alt="reshelf showing the fits of the sample repo quiet-notes: tiptap first with a dot for new, then swiftui-introspect, swift-composable-architecture and excalidraw, each with its shelf; the inspector opens with Why it fits quiet-notes" width="900">
+    <img src="assets/reshelf-fits-light.png" alt="reshelf: the fits of the sample repo quiet-notes, tiptap first with a dot for new, then swiftui-introspect, swift-composable-architecture and excalidraw, each with its shelf; the inspector opens with Why it fits quiet-notes" width="900">
   </picture>
 </p>
 
@@ -199,7 +199,7 @@ A repo is marked only when its code goes into your project, after the license ch
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-reshelfed-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-reshelfed-light.png">
-    <img src="assets/reshelf-reshelfed-light.png" alt="reshelf's Reshelfed list: swiftui-introspect, tiptap, stats and gum, each with the owl beside its name; the inspector for tiptap ends with UI: You like its look and Reshelfed in quiet-notes" width="900">
+    <img src="assets/reshelf-reshelfed-light.png" alt="reshelf: the Reshelfed list (swiftui-introspect, tiptap, stats and gum, each with the owl beside its name); the inspector for tiptap ends with UI: You like its look and Reshelfed in quiet-notes" width="900">
   </picture>
 </p>
 
