@@ -1,0 +1,41 @@
+<html><body>
+<h3>Added</h3>
+<ul>
+<li>Save Copy of the agent skill (Settings → Library → Agent Skill) for agents other than Claude Code: the same folder Install uses, saved where you pick.</li>
+<li>The skill: `shelf.py find --ui [terms]` lists the repos marked for their UI, Top Shelf first, for design work; after every `used` the agent offers a GitHub star in one line (stars only on a yes).</li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+<li>The sidebar button works when the sidebar is closed, at any window size.</li>
+<li>Each sidebar section opens at its top. Switching from a long list to a short one no longer lands deep in the new list.</li>
+<li>Sidebar rows no longer show through behind the top row when you scroll.</li>
+<li>The list title sits in place from the start: after launch or entering full screen it no longer starts too far to the right until the window is resized.</li>
+<li>GitHub emoji codes like ":cherry_blossom:" no longer show as text in repo descriptions.</li>
+<li>Settings: long tabs end above the window's edge, Capture Assist's rows dim together on a Mac without Apple Intelligence, and About has even spacing, readable small text and a switch for automatic updates.</li>
+<li>Agent lines wait instead of being lost: a fits line naming a renamed repo two shelf repos share waits for her pick, and a line written with only a repo's name finds its one repo.</li>
+<li>A license choice ("MIT OR GPL-3.0") counts as the freest of its licenses, in the app and the skill.</li>
+<li>Shortcuts and the search panel stay with the window in front: shelf shortcuts do nothing while Settings is in front, and a click in another window closes the search panel without acting there.</li>
+<li>Remove from Sidebar on an empty shelf still writes its backup, and Restore puts its My Repos back.</li>
+<li>The skill reads months as calendar months like the app, sorts an older fits list as the app does, and its clone never waits on a login prompt.</li>
+<li>Faster on a big shelf: a clone or a remove no longer rescans the clone folder, returning to the app no longer reloads everything, the sidebar counts in one pass, and launch, restore, the search panel, Recent tags, Hidden Fits and fits runs do less work. Nothing on screen changes.</li>
+</ul>
+<h3>Changed</h3>
+<ul>
+<li>Softer colors: a soft dark and a linen light, with one quiet blue for switches, picked segments and links. Titles are no longer bright white; thin lines stop at the content's edges.</li>
+<li>A calmer top row: macOS places the traffic lights; the sidebar and inspector buttons stay in place when a panel closes; the icons above the list share one dim color; the list title moves with the sidebar.</li>
+<li>Pick what the sidebar shows: the menu at the sidebar's foot shows everything, or only My Repos, Folders, Categories or Tags under Library.</li>
+<li>Recent searches: the search panel (Cmd-K) lists your last searches first, and its list scrolls.</li>
+<li>One word, repo: All Repos, Clone Repo, "29 repos".</li>
+<li>The inspector shows a repo's shelf as its icon, and Edit and Delete sit in a foot on the list foot's line, Delete alone at the right. The GitHub link shows owner/repo in full with a copy button; "Updated" reads "Updated on GitHub"; Use Cases no longer opens with a filler line.</li>
+<li>New marks: Top Shelf is `books.vertical.fill` in sage (one color with a light and a dark value) wherever it was the amber star: sidebar, list row, inspector, menus, Guide. The yellow star stays only for GitHub's star count. All Repos shows the official Git logomark in one color (Git Logo by Jason Long, CC BY 3.0; ACKNOWLEDGEMENTS.md).</li>
+<li>The right-click menu is narrower: the license under Clone Repo is on short lines. Before macOS 27, where a menu item cut a long second line short, the lines are grey items of their own, so every word shows.</li>
+<li>The clone's path in the inspector starts with ~ and goes on a second line instead of cutting its category folder; the copy button sits beside the GitHub link; use-case icons are ink, not a second blue.</li>
+<li>Settings → Library: "reshelf skill for other agents" and Choose… for the clone folder.</li>
+<li>The Guide says how to get the skill for another agent, and that your agent offers a star when it uses code.</li>
+<li>Settings in one size: every tab in the same window, a Layout tab for the sidebar and inspector lists, and the Guide under Help.</li>
+<li>Licenses in plain groups, the same words in the app and for your agent. The license shows when you clone, and a repo you may only learn from or only read asks once before it is cloned.</li>
+<li>Fits leave out repos with no clear license.</li>
+<li>No scroll bars unless Settings, General, Scroll bars brings them back.</li>
+<li>The agent skill says each repo's license group first, refuses to record borrowed code the license does not allow, and lists what your projects used with an offer to star them on GitHub, only after you say yes.</li>
+</ul>
+</body></html>
