@@ -44,7 +44,7 @@ final class ToolProject {
     var likesUI: Bool = false
     /// Her projects that borrowed code from it ("Localpen"), with a thank-you
     /// line in their ACKNOWLEDGEMENTS.md. Set by the reshelf skill (through
-    /// `UsedInbox`) or by hand; Used in the sidebar counts these repos.
+    /// `UsedInbox`) or by hand; Reshelfed in the sidebar counts these repos.
     var usedIn: [String] = []
     @Attribute(.externalStorage) var iconData: Data?
 
@@ -113,5 +113,39 @@ final class ToolProject {
             || notes.lowercased().contains(q)
             || personalNote.lowercased().contains(q)
             || useCases.contains(where: { $0.lowercased().contains(q) })
+    }
+}
+
+/// The search panel's text, lower-cased once per repo when the panel opens:
+/// a key press then only looks, with the same rule as `matchesSearch` (each
+/// field on its own, so no match spans two fields). Before, every key press
+/// lower-cased ten fields of every repo (review C, M5).
+struct CatalogSearchIndex {
+    private let rows: [(project: ToolProject, fields: [String])]
+    /// `CatalogSave.revision` when it was built: a save while the panel is
+    /// open (Refresh Info, an edit) makes it stale (second look 5).
+    let revision: Int
+
+    /// The index to search with: `index` while nothing was saved since it
+    /// was built, else a new one.
+    static func current(_ index: CatalogSearchIndex?, projects: [ToolProject], revision: Int) -> CatalogSearchIndex {
+        if let index, index.revision == revision { return index }
+        return CatalogSearchIndex(projects, revision: revision)
+    }
+
+    init(_ projects: [ToolProject], revision: Int = 0) {
+        self.revision = revision
+        rows = projects.map { p in
+            (p, [p.name, p.shortDescription, p.longDescription, p.category, p.githubURL, p.websiteURL]
+                .map { $0.lowercased() }
+                + p.tags.map { $0.lowercased() }
+                + [p.notes.lowercased(), p.personalNote.lowercased()]
+                + p.useCases.map { $0.lowercased() })
+        }
+    }
+
+    func matches(_ query: String) -> [ToolProject] {
+        let q = query.lowercased()
+        return rows.filter { row in row.fields.contains { $0.contains(q) } }.map(\.project)
     }
 }

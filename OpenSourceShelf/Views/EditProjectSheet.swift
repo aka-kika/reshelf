@@ -45,7 +45,7 @@ struct EditProjectSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Edit Project")
+                Text("Edit Repo")
                     .font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Button("Cancel") { isPresented = false }
@@ -65,7 +65,7 @@ struct EditProjectSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     field("Name") {
-                        TextField("Project name", text: $name)
+                        TextField("Repo name", text: $name)
                     }
                     field("Links") {
                         TextField("GitHub URL", text: $githubURL)

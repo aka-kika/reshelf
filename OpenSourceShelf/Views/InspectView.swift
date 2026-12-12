@@ -29,6 +29,9 @@ struct InspectView: View {
     @State private var isPulling = false
     @ObservedObject private var cloneEdits = CloneEditsStore.shared
     @State private var isConfirmingDelete = false
+    @State private var didCopyLink = false
+    /// The pending reset of the checkmark; a second copy starts it again.
+    @State private var copyReset: Task<Void, Never>?
 
     private var currentFolder: CatalogFolder? {
         guard let id = project.folderID else { return nil }
@@ -51,15 +54,20 @@ struct InspectView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            AlignedSplitColumnHeader {
+            AlignedSplitColumnHeader(trailingInset: ShelfLayout.inspectorToggleRoom - 4, sideInset: 20) {
                 HStack(spacing: 10) {
                     ProjectIcon(project: project, size: 28)
 
                     Text(project.name)
                         .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(ShelfTheme.text)
                         .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
 
-                    StatusBadge(status: project.status)
+                    // The shelf as its sidebar icon, no pill and no words
+                    // (Kika, 29 Nov: "use icon no text ... less noise").
+                    ShelfMark(status: project.status)
 
                     Spacer(minLength: 0)
                 }
@@ -75,7 +83,7 @@ struct InspectView: View {
                     if !project.longDescription.isEmpty {
                         Divider().padding(.vertical, 16)
                         sectionTitle("Description")
-                        Text(project.longDescription)
+                        Text(GitHubText.clean(project.longDescription))
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .lineSpacing(4)
@@ -107,14 +115,14 @@ struct InspectView: View {
                     // row reads as "never updated", which would be a lie.
                     if let updated = project.lastUpdatedDate {
                         HStack {
-                            Text("Updated")
+                            Text("Updated on GitHub")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Text(updated, format: .dateTime.day().month().year())
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
-                                .help("When the project itself last changed upstream — \(updated.formatted(date: .long, time: .shortened))")
+                                .help("When the repo itself last changed on GitHub: \(updated.formatted(date: .long, time: .shortened))")
                         }
                         .padding(.top, 2)
                     }
@@ -167,25 +175,33 @@ struct InspectView: View {
                         }
                         .padding(.top, 2)
                     }
-
-                    HStack(spacing: 8) {
-                        Button(action: { presentSheetAfterEndingTextEditing { isEditing = true } }) {
-                            Label("Edit", systemImage: "pencil")
-                                .font(.system(size: 12))
-                        }
-                        .buttonStyle(.borderless)
-
-                        Button(role: .destructive, action: { isConfirmingDelete = true }) {
-                            Label("Delete", systemImage: "trash")
-                                .font(.system(size: 12))
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                    .padding(.top, 8)
                 }
                 .padding(20)
             }
+            .quietScrollBars()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            // Edit and Delete in a foot like the list's, on the same line: they
+            // were the last scroll row and got cut by the window's edge.
+            // Delete sits alone at the right end.
+            ColumnFoot(sideInset: 20) {
+                Button(action: { presentSheetAfterEndingTextEditing { isEditing = true } }) {
+                    Label("Edit", systemImage: "pencil")
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Edit \(project.name)")
+
+                // The one that takes it away stands alone, last (the manual).
+                Spacer(minLength: 0)
+
+                Button(role: .destructive, action: { isConfirmingDelete = true }) {
+                    Label("Delete", systemImage: "trash")
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Delete \(project.name)")
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .confirmationDialog("Remove \(project.name)?", isPresented: $isConfirmingDelete) {
@@ -201,7 +217,7 @@ struct InspectView: View {
                  ? "Remove Local Clone Only moves the cloned folder to the Trash and keeps the entry. Remove from Catalog takes the entry out (a backup is written first, so Restore from Backup can bring it back) and leaves the cloned folder on disk."
                  : "“\(project.name)” will be removed from your catalog. A backup is written first, so Restore from Backup can bring it back.")
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(ShelfTheme.paper)
         .sheet(isPresented: $isEditing) {
             EditProjectSheet(project: project, isPresented: $isEditing)
         }
@@ -227,10 +243,6 @@ struct InspectView: View {
             if !project.useCases.isEmpty, inspectorSettings.showInspectorUseCases {
                 Divider().padding(.vertical, 16)
                 sectionTitle("Use Cases")
-                Text("Practical ways this tool fits into real workflows:")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary.opacity(0.7))
-                    .padding(.bottom, 8)
                 ForEach(project.useCases, id: \.self) { useCase in
                     useCaseRow(useCase)
                 }
@@ -297,11 +309,7 @@ struct InspectView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Metadata")
             if !project.githubURL.isEmpty {
-                metadataRow("GitHub", project.githubURL) {
-                    if let url = WebLink.url(project.githubURL) {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
+                githubRow
             }
             if !project.websiteURL.isEmpty {
                 metadataRow("Website", project.websiteURL) {
@@ -367,7 +375,7 @@ struct InspectView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(ShelfTheme.accent.opacity(0.07)))
         .padding(.bottom, 14)
     }
 
@@ -391,11 +399,13 @@ struct InspectView: View {
                     .foregroundStyle(.secondary)
             } else if CatalogCloneService.isCloned(project),
                       let dest = CatalogCloneService.destination(for: project) {
-                Text(dest.path)
+                // ~ for the home folder and a second line, so the category folder is never cut.
+                Text((dest.path as NSString).abbreviatingWithTildeInPath)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .help(dest.path)
 
@@ -429,11 +439,18 @@ struct InspectView: View {
                     Text("Cloning…").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             } else {
-                Text("Clone a full copy into its category folder (\(CloneLocation.rootURL.lastPathComponent)/\(CatalogCloneService.categoryFolderName(for: project))/<repo>).")
+                Text("Clone a full copy into its category folder (\(CloneLocation.rootURL.lastPathComponent)/\(CatalogCloneService.categoryFolderName(for: project))/\(CatalogCloneService.destination(for: project)?.lastPathComponent ?? project.name)).")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Clone Repository") { cloneLocalCopy() }
+                // The license beside every clone, always (not a setting).
+                Text(LicenseGroup.cloneLine(for: project.license))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                // A real button, not a chip like the tags above it (look 3).
+                Button("Clone Repo") { cloneLocalCopy() }
+                    .buttonStyle(.borderedProminent)
                     .controlSize(.small)
             }
 
@@ -563,6 +580,7 @@ struct InspectView: View {
     }
 
     private func cloneLocalCopy() {
+        guard CloneLicenseConfirm.allows(name: project.name, license: project.license) else { return }
         isCloningLocalCopy = true
         localCopyNotice = nil
         Task {
@@ -588,7 +606,7 @@ struct InspectView: View {
                 if let description = githubMetadata.description,
                    !description.isEmpty,
                    !descriptionDuplicatesCatalog(description) {
-                    Text(description)
+                    Text(GitHubText.clean(description))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineSpacing(3)
@@ -652,11 +670,12 @@ struct InspectView: View {
         HStack(alignment: .top, spacing: 8) {
             ZStack {
                 Circle()
-                    .fill(Color.accentColor.opacity(0.08))
+                    .fill(ShelfTheme.ink.opacity(0.06))
                     .frame(width: 18, height: 18)
+                // Ink, not a second blue: the link color is for links (color check).
                 Image(systemName: "arrow.triangle.branch")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(ShelfTheme.muted)
             }
             .padding(.top, 1)
 
@@ -667,13 +686,61 @@ struct InspectView: View {
         .padding(.vertical, 3)
     }
 
+    /// The GitHub link as owner/repo in full, never cut, with a copy button
+    /// (Kika's look, 29 Nov: the cut https://github.com/ hid the owner).
+    private var githubRow: some View {
+        let link = project.githubURL
+        let shown = GitHubRepositoryURL.ownerAndRepo(from: link).map { "\($0.owner)/\($0.repo)" } ?? link
+        let open = { if let url = WebLink.url(link) { NSWorkspace.shared.open(url) } }
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("GitHub:")
+                .font(.system(size: 11, weight: .medium))
+            Text(shown)
+                .font(.system(size: 11))
+                .foregroundStyle(ShelfTheme.link)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: open)
+                .help(link)
+                .contextMenu {
+                    Button("Open", action: open)
+                    Button("Copy Link") { copyLink(link) }
+                }
+            // Beside the link it copies (look review).
+            Button {
+                copyLink(link)
+            } label: {
+                Image(systemName: didCopyLink ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 14)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Copy the GitHub link")
+            .accessibilityLabel(didCopyLink ? "Link copied" : "Copy the GitHub link")
+        }
+    }
+
+    private func copyLink(_ link: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+        didCopyLink = true
+        copyReset?.cancel()
+        copyReset = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            didCopyLink = false
+        }
+    }
+
     private func metadataRow(_ label: String, _ value: String, action: @escaping () -> Void = {}) -> some View {
         HStack(spacing: 6) {
             Text("\(label):")
                 .font(.system(size: 11, weight: .medium))
             Text(value)
                 .font(.system(size: 11))
-                .foregroundStyle(.blue)
+                .foregroundStyle(ShelfTheme.link)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -697,10 +764,13 @@ struct InspectView: View {
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 10, weight: .semibold))
+            .font(.system(size: 10.5, weight: .semibold))
             .foregroundStyle(.secondary)
             .textCase(.uppercase)
-            .padding(.bottom, 8)
+            // 6 pt tighter than before: the first line under METADATA now
+            // shares the sidebar's first row line (29 Nov);
+            // every heading the same, so the sections stay alike.
+            .padding(.bottom, 2)
     }
 
     private func removeLocalCloneOnly() {
@@ -724,7 +794,11 @@ struct InspectView: View {
             return
         }
         modelContext.delete(project)
-        CatalogSave.save(modelContext)
+        // Not saved (CatalogSave said so): the repo stays, as on disk (review A22).
+        guard CatalogSave.save(modelContext) else {
+            modelContext.rollback()
+            return
+        }
         let left = (try? modelContext.fetchCount(FetchDescriptor<ToolProject>())) ?? 1
         if left == 0 {
             CatalogBackupService.noteProjectCount(old: 1, new: 0)
@@ -762,7 +836,7 @@ private struct InspectDetailLoader {
 struct EmptyInspectorView: View {
     var body: some View {
         VStack(spacing: 0) {
-            AlignedSplitColumnHeader {
+            AlignedSplitColumnHeader(trailingInset: ShelfLayout.inspectorToggleRoom - 4, sideInset: 20) {
                 HStack {
                     Text("Inspector")
                         .font(.system(size: 15, weight: .semibold))
@@ -774,11 +848,11 @@ struct EmptyInspectorView: View {
             ContentUnavailableView(
                 "No Item Selected",
                 systemImage: "doc.text.magnifyingglass",
-                description: Text("Select a project to inspect its details.")
+                description: Text("Select a repo to see its details.")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(ShelfTheme.paper)
     }
 }
 
@@ -806,7 +880,7 @@ private struct PersonalNoteSection: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(.secondary.opacity(0.7))
+                .foregroundStyle(ShelfTheme.muted)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -838,5 +912,28 @@ private struct PersonalNoteSection: View {
                     }
             }
         }
+    }
+}
+
+/// A repo's shelf as the sidebar's own symbol and tint; the name is the help
+/// text and the VoiceOver name.
+struct ShelfMark: View {
+    let status: ProjectStatus
+
+    private var tint: Color {
+        switch status {
+        case .topShelf: SidebarItem.topShelf.sidebarTint ?? .secondary
+        case .yardSale: SidebarItem.yardSale.sidebarTint ?? .secondary
+        case .collector: .secondary
+        }
+    }
+
+    var body: some View {
+        Image(systemName: status.sfSymbol)
+            .font(.system(size: ShelfLayout.rowIconSize, weight: .light))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(tint)
+            .help(status.displayName)
+            .accessibilityLabel(status.displayName)
     }
 }

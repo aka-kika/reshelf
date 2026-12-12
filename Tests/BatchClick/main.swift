@@ -42,5 +42,42 @@ check("a batch the filter hides falls back to a visible inspector row",
 check("a hidden batch and a hidden inspector row move nothing",
       CatalogBatchClick.shelfMoveTargets(batch: [c], selected: c, visibleIDs: [a, b]).isEmpty)
 
+// Review C (M9): only a Shift-click (without Command) reads the list order,
+// so the list passes it only then; every other click gives the same state
+// with an empty order.
+do {
+    let ids = (0..<6).map { _ in UUID() }
+    let states: [CatalogBatchClick.State] = [
+        .init(batch: [], anchor: nil, selected: nil),
+        .init(batch: [], anchor: nil, selected: ids[1]),
+        .init(batch: [ids[0], ids[2]], anchor: ids[0], selected: ids[2]),
+    ]
+    var same = true
+    for state in states {
+        for clicked in ids {
+            for command in [false, true] {
+                for shift in [false, true] where !(shift && !command) {
+                    let full = CatalogBatchClick.apply(state, clicked: clicked, command: command, shift: shift, orderedIDs: ids)
+                    let empty = CatalogBatchClick.apply(state, clicked: clicked, command: command, shift: shift, orderedIDs: [])
+                    if full.batch != empty.batch || full.anchor != empty.anchor || full.selected != empty.selected { same = false }
+                }
+            }
+        }
+    }
+    check("clicks other than Shift-click do not need the order", same)
+    // Second look 8: and a Shift-click does get it, and uses it: the range
+    // from the anchor follows the list order.
+    check("the list passes the order to a Shift-click", CatalogBatchClick.needsOrder(command: false, shift: true)
+          && !CatalogBatchClick.needsOrder(command: false, shift: false)
+          && !CatalogBatchClick.needsOrder(command: true, shift: true)
+          && !CatalogBatchClick.needsOrder(command: true, shift: false))
+    let anchored = CatalogBatchClick.State(batch: [], anchor: ids[1], selected: ids[1])
+    let range = CatalogBatchClick.apply(anchored, clicked: ids[4], command: false, shift: true, orderedIDs: ids)
+    check("a Shift-click selects the range in list order", range.batch == Set(ids[1...4]))
+    let sorted = [ids[0], ids[1], ids[5], ids[4], ids[2], ids[3]]   // the list sorted another way
+    let other = CatalogBatchClick.apply(anchored, clicked: ids[4], command: false, shift: true, orderedIDs: sorted)
+    check("another sort gives that sort's range", other.batch == [ids[1], ids[5], ids[4]])
+}
+
 if failures > 0 { print("\(failures) failed"); exit(1) }
 print("BatchClick: all passed")

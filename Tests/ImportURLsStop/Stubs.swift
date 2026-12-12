@@ -12,6 +12,7 @@ struct GitHubRepoInfo {
     var language: String?
     var pushedAt: String?
     var licenseText: String { "MIT" }
+    var cleanDescription: String? { description }
     static func formattedStars(_ count: Int) -> String { "\(count)" }
 }
 

@@ -9,10 +9,48 @@ All notable changes to **reshelf** are documented here. This project follows
 - **GitHub login inside the app** — connect your GitHub account (read-only) to
   improve recommendations. See [v2.0-roadmap.md](v2.0-roadmap.md).
 
+## [1.17.3] — 2026-12-12
+
+### Added
+- **Save Copy of the agent skill** (Settings → Library → Agent Skill) for agents other than Claude Code: the same folder Install uses, saved where you pick.
+- **The skill:** `shelf.py find --ui [terms]` lists the repos marked for their UI, Top Shelf first, for design work; after every `used` the agent offers a GitHub star in one line (stars only on a yes).
+
+### Fixed
+- **The sidebar button works when the sidebar is closed**, at any window size.
+- **Each sidebar section opens at its top.** Switching from a long list to a short one no longer lands deep in the new list.
+- **Sidebar rows no longer show through behind the top row** when you scroll.
+- **The list title sits in place from the start:** after launch or entering full screen it no longer starts too far to the right until the window is resized.
+- **GitHub emoji codes** like ":cherry_blossom:" no longer show as text in repo descriptions.
+- **Settings:** long tabs end above the window's edge, Capture Assist's rows dim together on a Mac without Apple Intelligence, and About has even spacing, readable small text and a switch for automatic updates.
+- **Agent lines wait instead of being lost:** a fits line naming a renamed repo two shelf repos share waits for her pick, and a line written with only a repo's name finds its one repo.
+- **A license choice ("MIT OR GPL-3.0") counts as the freest of its licenses**, in the app and the skill.
+- **Shortcuts and the search panel stay with the window in front:** shelf shortcuts do nothing while Settings is in front, and a click in another window closes the search panel without acting there.
+- **Remove from Sidebar on an empty shelf** still writes its backup, and Restore puts its My Repos back.
+- **The skill** reads months as calendar months like the app, sorts an older fits list as the app does, and its clone never waits on a login prompt.
+- **Faster on a big shelf:** a clone or a remove no longer rescans the clone folder, returning to the app no longer reloads everything, the sidebar counts in one pass, and launch, restore, the search panel, Recent tags, Hidden Fits and fits runs do less work. Nothing on screen changes.
+
+### Changed
+- **Softer colors:** a soft dark and a linen light, with one quiet blue for switches, picked segments and links. Titles are no longer bright white; thin lines stop at the content's edges.
+- **A calmer top row:** macOS places the traffic lights; the sidebar and inspector buttons stay in place when a panel closes; the icons above the list share one dim color; the list title moves with the sidebar.
+- **Pick what the sidebar shows:** the menu at the sidebar's foot shows everything, or only My Repos, Folders, Categories or Tags under Library.
+- **Recent searches:** the search panel (Cmd-K) lists your last searches first, and its list scrolls.
+- **One word, repo:** All Repos, Clone Repo, "29 repos".
+- **The inspector** shows a repo's shelf as its icon, and Edit and Delete sit in a foot on the list foot's line, Delete alone at the right. The GitHub link shows owner/repo in full with a copy button; "Updated" reads "Updated on GitHub"; Use Cases no longer opens with a filler line.
+- **New marks:** Top Shelf is `books.vertical.fill` in sage (one color with a light and a dark value) wherever it was the amber star: sidebar, list row, inspector, menus, Guide. The yellow star stays only for GitHub's star count. All Repos shows the official Git logomark in one color (Git Logo by Jason Long, CC BY 3.0; ACKNOWLEDGEMENTS.md).
+- **The right-click menu is narrower:** the license under Clone Repo is on short lines. Before macOS 27, where a menu item cut a long second line short, the lines are grey items of their own, so every word shows.
+- **The clone's path** in the inspector starts with ~ and goes on a second line instead of cutting its category folder; the copy button sits beside the GitHub link; use-case icons are ink, not a second blue.
+- **Settings → Library:** "reshelf skill for other agents" and Choose… for the clone folder.
+- **The Guide** says how to get the skill for another agent, and that your agent offers a star when it uses code.
+- **Settings in one size:** every tab in the same window, a Layout tab for the sidebar and inspector lists, and the Guide under Help.
+- **Licenses in plain groups,** the same words in the app and for your agent. The license shows when you clone, and a repo you may only learn from or only read asks once before it is cloned.
+- **Fits leave out repos with no clear license.**
+- **No scroll bars** unless Settings, General, Scroll bars brings them back.
+- **The agent skill** says each repo's license group first, refuses to record borrowed code the license does not allow, and lists what your projects used with an offer to star them on GitHub, only after you say yes.
+
 ## [1.17.2] — 2026-11-22 (build 45)
 
 ### Added
-- **Agents clear the fits they checked.** After reading one of your repos' fits, an agent hides the ones that do not fit (`shelf.py fits <repo> --hide <name>`) and marks the ones it borrowed from (`--used`, which also records Reshelfed), so the next session does not read the same list again. reshelf hides them in its own list the next time it comes to the front, exactly like Hide from <repo> Fits, after a backup; Show Hidden Fits brings any of them back. The agent skill says to do this after every fits check.
+- **Agents clear the fits they checked.** After reading one of your repos' fits, an agent hides the ones that do not fit (`shelf.py fits <repo> --hide <name>`) and marks the ones it borrowed from (`--used`, which also records Reshelfed), so the next session does not read the same list again. reshelf hides them in its own list the next time it comes to the front, exactly like Hide from <repo> Fits; Show Hidden Fits brings any of them back. The agent skill says to do this after every fits check.
 
 ## [1.17.1] — 2026-11-11 (build 44)
 
@@ -25,7 +63,7 @@ All notable changes to **reshelf** are documented here. This project follows
 - **Reshelfed: a thank-you when code is borrowed.** When an agent copies code from a shelf repo into one of your projects, the reshelf skill's `shelf.py used` adds a line to that project's ACKNOWLEDGEMENTS.md (repo, author, license, what was borrowed) and tells reshelf, which shows "Reshelfed in <project>" in the inspector. A **Reshelfed** row in the Library sidebar, with the owl in one color, counts those repos. It refuses a repo with no clear license; a GitHub star only on your yes.
 - **The UI mark.** One toggle per repo for "I like its UI" (the brush). It shows on the row, in the inspector, and the skill tells agents you like its UI so they study its look first and can still use its code.
 - **Language filter** next to Sort, on every list (fits lists too): Any Language, then the languages in that list with counts, then UI Only. Just the icon until you pick; then the name shows beside it.
-- **Right-click menu like Kartina's:** Top Shelf, The Collector and Yard Sale as colored icons on top (the current one lit) with the UI mark after them; then Folder with your folders, the clone group, and Remove from Catalog last and alone. In a fits list it also has **Reshelfed in <repo>**, to mark a fit you already used.
+- **New right-click menu:** Top Shelf, The Collector and Yard Sale as colored icons on top (the current one lit) with the UI mark after them; then Folder with your folders, the clone group, and Remove from Catalog last and alone. In a fits list it also has **Reshelfed in <repo>**, to mark a fit you already used.
 - Backups, exports, Restore's put back and Remove Duplicate Repos carry both marks.
 
 ### Changed in build 43
@@ -43,7 +81,7 @@ All notable changes to **reshelf** are documented here. This project follows
 
 ### Changed in builds 36 to 41
 - **Best fit first, real fits only.** No fixed 10 and no fixed Top Shelf slots: a list holds the repos that really fit, best first whichever shelf, up to the limit you pick. Top Shelf gets a small lift and wins a near tie; each row names its shelf instead of shelf headings.
-- **Specific fits win.** Words all your own repos share count less, and a shelf repo that fits many of your repos is pushed down. On a real shelf of 11 own repos, shelf repos listed for 3 or more of them went from 11 to 2. GitHub topics now count; Apple's sentence embedding is no longer used (it ranked a notes app above the uninstallers that fit Sift).
+- **Specific fits win.** Words all your own repos share count less, and a shelf repo that fits many of your repos is pushed down. On a real shelf of 11 own repos, shelf repos listed for 3 or more of them went from 11 to 2. GitHub topics now count; Apple's sentence embedding is no longer used (for a Mac cleanup app it ranked a notes app above the uninstallers that fit).
 - **New Fits looks only at what is new** (shelf repos saved or changed since the last run) and slots them into the saved list; with nothing new it says so without asking GitHub. **Analyze All Fits** looks at the whole shelf.
 - **Settings → Fits:** most fits (10, 15, 20, 25), same language only, updated lately, hide GPL and AGPL, hide archived. They apply to runs and to the saved lists at once.
 - **My Repos** shows the GitHub mark, and its first 5 with Show more / Show less.
@@ -269,7 +307,7 @@ Fixes from the 2026-10-14 code review (checked one by one, tested in the test VM
 ## [1.12.2] — 2026-09-25
 
 ### Added
-- **Save from another app with a link.** `reshelf://add?url=<GitHub repo URL>` saves the repo straight into The Collector — same steps as Quick Capture's Save, no sheet. Repos you already have are just selected, nothing is added twice. Undrdr Drop's "Send to reshelf" button uses it. The open window is reused; no second window opens.
+- **Save from another app with a link.** `reshelf://add?url=<GitHub repo URL>` saves the repo straight into The Collector — same steps as Quick Capture's Save, no sheet. Repos you already have are just selected, nothing is added twice. another app's "Send to reshelf" button uses it. The open window is reused; no second window opens.
 
 ## [1.12.1] — 2026-09-24
 

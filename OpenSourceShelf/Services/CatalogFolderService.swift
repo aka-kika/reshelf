@@ -53,20 +53,30 @@ enum CatalogFolderService {
     }
 
     /// Removes the folder and clears membership. Returns how many projects were
-    /// ungrouped. `nil` means the safety backup could not be written and nothing
-    /// changed, so the caller can say so instead of claiming the folder is gone.
+    /// ungrouped. `nil` means nothing changed: the safety backup could not be
+    /// written (`backupFailed` runs, so the caller can say so) or the save
+    /// failed (CatalogSave already said so).
     @discardableResult
-    static func delete(_ folder: CatalogFolder, in context: ModelContext) -> Int? {
+    static func delete(_ folder: CatalogFolder, in context: ModelContext,
+                       backupFailed: () -> Void = {}) -> Int? {
         let projects = (try? context.fetch(FetchDescriptor<ToolProject>())) ?? []
         guard CatalogBackupService.writeSnapshot(
             projects, folders: folders(in: context),
-            reason: "Before deleting folder \(folder.name)") else { return nil }
+            reason: "Before deleting folder \(folder.name)") else {
+            backupFailed()
+            return nil
+        }
         let members = self.projects(in: folder, context: context)
         for project in members {
             project.folderID = nil          // and nothing else
         }
         context.delete(folder)
-        CatalogSave.save(context)
+        // Not saved (CatalogSave already said so): put the folder back, so the
+        // sidebar keeps showing what is on disk.
+        guard CatalogSave.save(context) else {
+            context.rollback()
+            return nil
+        }
         return members.count
     }
 

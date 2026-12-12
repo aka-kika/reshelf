@@ -19,6 +19,7 @@ struct AddMyReposSheet: View {
     @State private var search = ""
     @State private var isLoading = false
     @State private var loadError: String?
+    @State private var stoppedAtLimit = false
     @State private var hasToken = GitHubAuth.hasToken
 
     var body: some View {
@@ -67,6 +68,11 @@ struct AddMyReposSheet: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                } else if stoppedAtLimit {
+                    Text("Only your \(ProjectFitsGitHub.maxPages * 100) most recently pushed repos are listed.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }
@@ -111,7 +117,7 @@ struct AddMyReposSheet: View {
         return HStack(spacing: 10) {
             Image(systemName: isOn ? "checkmark.square.fill" : "square")
                 .font(.system(size: 14))
-                .foregroundStyle(isOn ? Color.accentColor : .secondary)
+                .foregroundStyle(isOn ? ShelfTheme.accent : .secondary)
                 .opacity(already ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 1) {
                 Text(repo.name)
@@ -152,10 +158,13 @@ struct AddMyReposSheet: View {
     private func load() {
         isLoading = true
         loadError = nil
+        stoppedAtLimit = false
         let user = githubUser
         Task { @MainActor in
             do {
-                repos = try await ProjectFitsGitHub.ownRepos(user: user)
+                let list = try await ProjectFitsGitHub.ownRepos(user: user)
+                repos = list.repos
+                stoppedAtLimit = list.stoppedAtLimit
             } catch {
                 loadError = error.localizedDescription
                 repos = []

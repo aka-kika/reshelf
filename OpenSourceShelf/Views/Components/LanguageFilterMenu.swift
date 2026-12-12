@@ -9,6 +9,7 @@ struct LanguageFilterMenu: View {
     let languages: [(name: String, count: Int)]
     /// How many repos in that list carry the UI mark.
     let uiCount: Int
+    @State private var isHovering = false
 
     var body: some View {
         Menu {
@@ -31,27 +32,28 @@ struct LanguageFilterMenu: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: 12))
+                HeaderMenuIconImage(systemImage: "chevron.left.forwardslash.chevron.right",
+                                    isHovering: isHovering)
                 if filter.isActive {
                     Text(filter.title)
                         .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(ShelfTheme.ink.opacity(isHovering ? HeaderIconImage.hover : HeaderIconImage.rest))
                         .lineLimit(1)
+                        .padding(.trailing, 6)
                 }
             }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, filter.isActive ? 6 : 0)
-            .frame(minWidth: 24, minHeight: 22)
             .background(
-                RoundedRectangle(cornerRadius: 5)
-                    .fill(Color.primary.opacity(filter.isActive ? 0.08 : 0))
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.primary.opacity(filter.isActive ? 0.06 : 0))
             )
             .contentShape(Rectangle())
+            .headerIconHover($isHovering)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
         .help(filter.isActive ? "Language: \(filter.title)" : "Language")
+        .accessibilityLabel(filter.isActive ? "Language: \(filter.title)" : "Language")
         .titlebarClickable()
     }
 }

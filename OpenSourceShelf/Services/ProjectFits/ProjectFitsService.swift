@@ -4,6 +4,20 @@ import SwiftData
 /// Every My Repos and fits change goes through here (like
 /// `CatalogFolderService` for folders). Removing a repo from the sidebar
 /// removes its fits and nothing else: the shelf repos are untouched.
+/// Shelf repo names by GitHub key, the first repo winning as `first(where:)`
+/// did: one pass for a whole list instead of one per row (review C, F9: the
+/// Hidden Fits sheet read every repo's link once per hidden fit).
+enum FitNames {
+    static func byKey(_ projects: [ToolProject]) -> [String: String] {
+        var names: [String: String] = [:]
+        for project in projects {
+            let key = GitHubRepositoryURL.cachedDedupKey(for: project.githubURL)
+            if names[key] == nil { names[key] = project.name }
+        }
+        return names
+    }
+}
+
 @MainActor
 enum ProjectFitsService {
 
@@ -211,9 +225,16 @@ enum ProjectFitsService {
     /// list: the newer run on this Mac wins over a file.
     @discardableResult
     static func merge(_ rows: [MyRepoDTO], in context: ModelContext) -> Int {
+        mergeCounting(rows, in: context).repos
+    }
+
+    /// `merge`, also counting the fits that came back with the repos.
+    @discardableResult
+    static func mergeCounting(_ rows: [MyRepoDTO], in context: ModelContext) -> (repos: Int, fits: Int) {
         let have = Set(repos(in: context).map { $0.fullName.lowercased() })
         var next = (repos(in: context).map(\.sortIndex).max() ?? -1) + 1
         var added = 0
+        var fitsAdded = 0
         for row in rows where !have.contains(row.fullName.lowercased()) {
             let repo = MyRepo(fullName: row.fullName, githubURL: row.githubURL,
                               summary: row.summary, sortIndex: next)
@@ -230,11 +251,12 @@ enum ProjectFitsService {
                                        score: fit.score ?? 0, isPinned: fit.isPinned ?? false,
                                        isBumped: fit.isBumped ?? false))
             }
+            fitsAdded += row.fits.count
             next += 1
             added += 1
         }
         if added > 0 { save(context) }
-        return added
+        return (added, fitsAdded)
     }
 
     private static func save(_ context: ModelContext) {

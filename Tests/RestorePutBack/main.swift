@@ -223,8 +223,30 @@ func run() throws {
           && row.githubURL == "https://github.com/test/delta" && row.shortDescription == "changed")
 }
 
+// Review A2: an import that cannot write its safety backup changes nothing.
+@MainActor
+func runBackupFails() throws {
+    let ctx = try makeContext()
+    let kept = project("kept", .topShelf, tags: ["mine"])
+    ctx.insert(kept)
+    try ctx.save()
+    let rows = [CatalogProjectDTO(project("kept", .yardSale, tags: [])), CatalogProjectDTO(project("newcomer", .collector))]
+    // A file where the backups folder should be: the snapshot cannot be written.
+    let blocked = backups.deletingLastPathComponent().appendingPathComponent("blocked-backups")
+    try? FileManager.default.removeItem(at: blocked)
+    FileManager.default.createFile(atPath: blocked.path, contents: Data("x".utf8))
+    CatalogBackupService.backupsDirectoryOverride = blocked
+    defer { CatalogBackupService.backupsDirectoryOverride = backups; try? FileManager.default.removeItem(at: blocked) }
+    let plan = CatalogImportService.plan(rows: rows, sourceURL: URL(fileURLWithPath: "/x.json"), context: ctx)
+    let result = CatalogImportService.apply(plan, updatingExisting: true, into: ctx)
+    check("failed backup: the import reports it", result.backupFailed && result.saveFailed)
+    check("failed backup: nothing added", all(ctx).count == 1)
+    check("failed backup: the existing repo is unchanged", kept.status == .topShelf && kept.tags == ["mine"])
+}
+
 MainActor.assumeIsolated {
     do { try run() } catch { check("setup: \(error)", false) }
+    do { try runBackupFails() } catch { check("setup (backup fails): \(error)", false) }
 }
 try? FileManager.default.removeItem(at: backups)
 exit(failures == 0 ? 0 : 1)

@@ -11,15 +11,15 @@ source close when you want to learn from or use it. Everything stays on your Mac
 ## User outcomes
 
 1. **Capture fast** — a GitHub link becomes a categorized entry in seconds.
-2. **Decide clearly** — shelves (Top Shelf / The Collector / Yard Sale) and a fit
-   score capture "keep, maybe, or let go" without ceremony.
+2. **Decide clearly** — shelves (Top Shelf / The Collector / Yard Sale)
+   capture "keep, maybe, or let go" without ceremony.
 3. **Find by intent** — filter by shelf, by auto-classified category, or by what
    you've actually cloned.
 4. **Bring the code close** — clone repos locally, grouped by category, and know
    when a clone has updates to pull.
 5. **Stay private** — no account, no cloud; your catalog and clones are yours.
-6. **Grow into analysis** — an optional intelligence layer (clones + AI) can add
-   deeper context later, without complicating the simple shelf.
+6. **Stay a calm catalog** — capture, shelves, categories, folders, clones, fits you
+   ask for, and on-device Capture Assist; no intelligence engine layer.
 
 ## Product principles
 
@@ -55,5 +55,4 @@ source close when you want to learn from or use it. Everything stays on your Mac
 - [README.md](README.md) — run the app
 - [features.md](features.md) — shipped behavior
 - [v2.0-roadmap.md](v2.0-roadmap.md) — what's next (GitHub login)
-- [future-features.md](future-features.md) — backlog
 - [todo.md](todo.md) — working checklist

@@ -12,7 +12,7 @@
 set -uo pipefail
 
 # Resolve the clone root. RESHELF_CLONE_ROOT is for tests. Otherwise honor the
-# app's custom Repository Storage setting, then the default.
+# app's clone folder setting (Settings > Library > Clone folder), then the default.
 if [ -n "${RESHELF_CLONE_ROOT:-}" ]; then
   ROOT="$RESHELF_CLONE_ROOT"
 else
@@ -36,10 +36,14 @@ clean_category() {
 
 if [ ! -d "$ROOT" ]; then
   echo "No reshelf clone folder found at: $ROOT"
-  echo "Clone some repos in the reshelf app first (right-click a repo → Clone Repository),"
-  echo "or check Settings → Repository Storage for a custom location."
+  echo "Clone some repos in the reshelf app first (right-click a repo → Clone Repo),"
+  echo "or check Settings → Library → Clone folder for a custom location."
   exit 0
 fi
+
+# Only checkouts reshelf made count, as in the app and shelf.py: they carry a
+# marker inside .git. Any other git folder under the clone root is not a clone.
+is_clone() { [ -f "$1/.git/reshelf-clone" ]; }
 
 guess_stack() {
   local repo="$1" stack=""
@@ -85,10 +89,13 @@ list_categories() {
     [ -d "$cat" ] || continue
     found=1
     local count
-    count="$(find "$cat" -maxdepth 2 -name .git -type d 2>/dev/null | wc -l | tr -d ' ')"
+    count=0
+    for repo in "$cat"*/; do
+      is_clone "$repo" && count=$((count + 1))
+    done
     printf "  %-24s %s repo(s)\n" "$(basename "$cat")" "$count"
   done
-  [ "$found" -eq 0 ] && echo "  (none yet — clone some repos in the reshelf app)"
+  if [ "$found" -eq 0 ]; then echo "  (none yet — clone some repos in the reshelf app)"; fi
   echo ""
   echo "Next: re-run with a category name to see its repos, e.g.:"
   echo "  bash \"$0\" \"<Category>\""
@@ -112,11 +119,11 @@ detail_category() {
   echo ""
   local found=0
   for repo in "$dir"/*/; do
-    [ -d "$repo/.git" ] || continue
+    is_clone "$repo" || continue
     found=1
     repo_detail "$repo"
   done
-  [ "$found" -eq 0 ] && echo "  (no clones in this category yet)"
+  if [ "$found" -eq 0 ]; then echo "  (no clones in this category yet)"; fi
 }
 
 case "${1:-}" in

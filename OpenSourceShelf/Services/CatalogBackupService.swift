@@ -32,7 +32,7 @@ enum CatalogBackupService {
     @MainActor static var myReposSource: (ModelContext?, [ToolProject]?) -> [MyRepoDTO] = { _, _ in [] }
     /// Puts a file's repos and fits back (only repos this Mac does not have).
     /// The app points this at `ProjectFitsService.merge`; tests leave it empty.
-    @MainActor static var myReposRestorer: ([MyRepoDTO], ModelContext) -> Void = { _, _ in }
+    @MainActor static var myReposRestorer: ([MyRepoDTO], ModelContext) -> (repos: Int, fits: Int) = { _, _ in (0, 0) }
 
     static var backupsDirectory: URL {
         if let override = backupsDirectoryOverride {
@@ -63,12 +63,28 @@ enum CatalogBackupService {
     /// both count as success: there is nothing new to protect.
     @discardableResult
     static func writeSnapshot(_ projects: [ToolProject], folders: [CatalogFolder] = [], reason: String? = nil) -> Bool {
-        guard !projects.isEmpty else { return true }
+        let myRepos = Thread.isMainThread ? MainActor.assumeIsolated { myReposSource(nil, nil) } : []
+        // An empty shelf is not backed up (it would hide the last real one),
+        // except a labelled backup that carries My Repos: Remove from Sidebar
+        // on an empty shelf then has its undo too (review C, F20).
+        guard !projects.isEmpty || (reason != nil && !myRepos.isEmpty) else { return true }
         // Copied on the caller's thread: models must not cross threads.
         let rows = projects.map(CatalogProjectDTO.init)
         let folderRows = folders.map(CatalogFolderDTO.init)
-        let myRepos = Thread.isMainThread ? MainActor.assumeIsolated { myReposSource(nil, nil) } : []
         return writeQueue.sync { write(rows, folders: folderRows, myRepos: myRepos, reason: reason) }
+    }
+
+    /// A routine snapshot whose rows are copied here and written on the
+    /// backup queue, so the caller does not wait for the encoding and the
+    /// compare with the newest file (launch: 125 ms at 3,000 repos; review C,
+    /// F4). Writes stay in order: the queue is serial.
+    @MainActor
+    static func writeSnapshotInBackground(_ projects: [ToolProject], folders: [CatalogFolder] = []) {
+        guard !projects.isEmpty else { return }
+        let rows = projects.map(CatalogProjectDTO.init)
+        let folderRows = folders.map(CatalogFolderDTO.init)
+        let myRepos = myReposSource(nil, nil)
+        writeQueue.async { _ = write(rows, folders: folderRows, myRepos: myRepos, reason: nil) }
     }
 
     // MARK: - Routine snapshots (debounced)
@@ -316,6 +332,12 @@ enum CatalogBackupService {
             .sorted { isNewer($0, than: $1) }
     }
 
+    /// The whole file, read and decoded once.
+    static func snapshot(in url: URL) -> CatalogSnapshotDTO? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? CatalogExportService.makeDecoder().decode(CatalogSnapshotDTO.self, from: data)
+    }
+
     static func projects(in url: URL) -> [CatalogProjectDTO] {
         guard let data = try? Data(contentsOf: url),
               let projects = try? CatalogExportService.decode(data) else { return [] }
@@ -399,13 +421,14 @@ enum CatalogBackupService {
         let count = (try? context.fetchCount(FetchDescriptor<ToolProject>())) ?? 0
         guard count == 0, !emptiedByUser, let snapshot = latestNonEmptySnapshot() else { return false }
 
-        CatalogImportService.merge(snapshot.projects, folders: folders(in: snapshot.url), into: context)
-        if let data = try? Data(contentsOf: snapshot.url) {
-            myReposRestorer((try? CatalogExportService.decodeMyRepos(data)) ?? [], context)
-            SidebarLayout.applyIfPresent(data)
+        let file = self.snapshot(in: snapshot.url)
+        CatalogImportService.merge(snapshot.projects, folders: file?.folders ?? [], into: context)
+        if let file {
+            _ = myReposRestorer(file.myRepos ?? [], context)
+            SidebarLayout.applyIfPresent(file)
         }
         #if DEBUG
-        print("[reshelf] Catalog was empty — restored \(snapshot.projects.count) projects from \(snapshot.url.lastPathComponent)")
+        print("[reshelf] Catalog was empty — restored \(snapshot.projects.count) repos from \(snapshot.url.lastPathComponent)")
         #endif
         return true
     }
@@ -418,17 +441,73 @@ enum CatalogBackupService {
     @discardableResult
     static func restore(from url: URL, puttingBackChanges: Bool, into context: ModelContext,
                         snapshotDate: String) -> CatalogImportService.Result {
-        let incoming = projects(in: url)
-        guard !incoming.isEmpty else { return .init(added: 0, updated: 0, skipped: 0) }
-        let data = (try? Data(contentsOf: url)) ?? Data()
-        let recorded = (try? CatalogExportService.didRecordFolders(data)) ?? false
-        let result = CatalogImportService.restore(incoming, folders: folders(in: url),
+        // One read and one decode (review C, F6: the file was read three
+        // times and decoded five).
+        let snapshot = snapshot(in: url)
+        let incoming = snapshot?.projects ?? []
+        let myRepos = snapshot?.myRepos ?? []
+        // A labelled backup of an empty shelf still holds My Repos (F20).
+        guard let snapshot, !incoming.isEmpty || !myRepos.isEmpty else { return .init(added: 0, updated: 0, skipped: 0) }
+        let recorded = snapshot.recordedFolders
+        var result = CatalogImportService.restore(incoming, folders: snapshot.folders ?? [],
                                                   puttingBackChanges: puttingBackChanges, into: context,
                                                   backupReason: "Before restoring the backup from \(snapshotDate)",
                                                   foldersWereRecorded: recorded)
-        myReposRestorer((try? CatalogExportService.decodeMyRepos(data)) ?? [], context)
-        SidebarLayout.applyIfPresent(data)
+        if result.backupFailed { return result }
+        let back = myReposRestorer(myRepos, context)
+        result.myRepos = back.repos
+        result.myRepoFits = back.fits
+        SidebarLayout.applyIfPresent(snapshot)
         return result
+    }
+
+    /// What Restore says when it is done (second look 2: a restore that put
+    /// back only My Repos said "Nothing to restore").
+    static func restoreMessage(_ result: CatalogImportService.Result) -> String {
+        if result.backupFailed {
+            return "Nothing was restored: the backup taken first couldn't be written to ~/reshelf/backups. Check that the disk has free space."
+        } else if result.saveFailed && result.added > 0 {
+            return "Added back \(result.added), but the changes to put back couldn't be saved. Check that the disk has free space, then restore again."
+        } else if result.saveFailed {
+            return "Nothing was restored: the catalog couldn't be saved. Check that the disk has free space."
+        } else if result.added == 0 && result.updated == 0 && result.myRepos == 0 {
+            return "Nothing to restore: your catalog already matches this backup."
+        }
+        var parts: [String] = []
+        if result.added > 0 { parts.append("added back \(result.added)") }
+        if result.updated > 0 { parts.append("put back \(result.updated)") }
+        if result.myRepos > 0 { parts.append(myReposPhrase(result.myRepos, fits: result.myRepoFits, verb: "put back")) }
+        return "Done: " + parts.joined(separator: ", ") + ". The catalog as it was just before is backed up too."
+    }
+
+    /// The Restore sheet's preview of a backup.
+    static func restorePreview(missing: Int, changed: Int, myRepos: Int, myRepoFits: Int,
+                               puttingBackChanges: Bool) -> String {
+        var missingText = missing == 0
+            ? "Nothing is missing from your catalog."
+            : "Adds back \(missing) repo\(missing == 1 ? "" : "s") your catalog no longer has."
+        if myRepos > 0 {
+            let mine = myReposPhrase(myRepos, fits: myRepoFits, verb: "puts back")
+            missingText = missing == 0
+                ? "No shelf repo is missing; " + mine + "."
+                : missingText + " Also " + mine + "."
+        }
+        let changedText: String
+        if changed == 0 {
+            changedText = "No repo you still have differs from this backup."
+        } else if puttingBackChanges {
+            changedText = changed == 1
+                ? "Puts back 1 changed repo as it was (shelf, tags, notes, folder). Repos added since stay."
+                : "Puts back \(changed) changed repos as they were (shelf, tags, notes, folder). Repos added since stay."
+        } else {
+            changedText = "\(changed) repo\(changed == 1 ? "" : "s") changed since; turn this on to put them back."
+        }
+        return missingText + " " + changedText
+    }
+
+    private static func myReposPhrase(_ repos: Int, fits: Int, verb: String) -> String {
+        "\(verb) \(repos) of your repos under My Repos"
+            + (fits > 0 ? " with \(fits) fit\(fits == 1 ? "" : "s")" : "")
     }
 
     // MARK: - Helpers
@@ -475,10 +554,6 @@ enum CatalogBackupService {
 
     fileprivate static func folderFingerprint(of folders: [CatalogFolderDTO]) -> [String] {
         folders.map { "\($0.id)|\($0.name)|\($0.sortIndex)" }.sorted()
-    }
-
-    private static func projectCount(in data: Data) -> Int {
-        (try? CatalogExportService.decode(data).count) ?? -1
     }
 
     private static func timestamp() -> String {

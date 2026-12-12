@@ -29,6 +29,8 @@ swiftc -o "$out/test" \
     "$app/Services/AppRefresh/AppRefreshEvent.swift" \
     "$app/Services/AI/AppleIntelligenceService.swift" \
     "$app/Services/ProjectFits/FitScorer.swift" \
+    "$app/Services/LicenseTable.swift" \
+    "$app/Services/LicenseGroup.swift" \
     "$app/Services/ProjectFits/ProjectFitsService.swift" \
     "$app/Services/ProjectFits/ProjectFitsGitHub.swift" \
     "$app/Services/ProjectFits/ProjectFitsRunner.swift" \

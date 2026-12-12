@@ -1,6 +1,6 @@
 ---
 name: reshelf
-description: "Use the user's reshelf shelf, the open-source repos they saved in their reshelf macOS app, as a curated code reference. Looks at their Top Shelf first (cloned source, or the README for ones not cloned yet), then The Collector only if nothing fits, and clones a pick into ~/reshelf/repos/<Category>/<repo> only after they say yes. Reach for it BEFORE web searches whenever they point at their own collection: \"look at my shelf\", \"my cloned repos\", \"the references I saved\", \"what have I collected for X\", \"is there something I already have for Y\", or names a collected category. Recommends the best fit, flags license risks, proposes next steps (learn vs. use). NOT for: developing the reshelf app itself, a plain git clone of something not on the shelf, or discovering brand-new projects on the open web."
+description: "Use the user's reshelf shelf, the open-source repos they saved in their reshelf macOS app, as a curated code reference. Looks at their Top Shelf first (cloned source, or the README for ones not cloned yet), then The Collector only if nothing fits, and clones a pick into their clone folder (default ~/reshelf/repos/<Category>/<repo>) only after they say yes. Reach for it BEFORE web searches whenever they point at their own collection: \"look at my shelf\", \"my cloned repos\", \"the references I saved\", \"what have I collected for X\", \"is there something I already have for Y\", or names a collected category. Recommends the best fit, flags license risks, proposes next steps (learn vs. use). NOT for: developing the reshelf app itself, a plain git clone of something not on the shelf, or discovering brand-new projects on the open web."
 ---
 
 # reshelf: your shelf as a working reference library
@@ -17,6 +17,10 @@ Most of their keepers are cloned to disk, grouped by category:
 ~/reshelf/repos/<Category>/<repo>/      e.g. ~/reshelf/repos/macOS/maestral
 ```
 
+That is the default clone folder; they can pick another one in the app (Settings > Library >
+Clone folder). The scripts read it, and `find` and the `clone` dry run print the real path:
+use that path, not the default.
+
 Your job: find the best fit for what they are doing, **Top Shelf first**, read real code
 (or the README when it isn't cloned yet), recommend one, and help them **learn** from it
 or **use** it. When the pick isn't cloned and they want to go deeper, offer to clone it,
@@ -24,17 +28,28 @@ and clone only after they say yes.
 
 ## The tools
 
+`S` is the `scripts` folder beside this SKILL.md: `~/.claude/skills/reshelf/scripts`
+when the app installed it for Claude Code. A copy saved for another agent (Settings >
+Library > Save Copy) has its own folder written on the `S=` line below.
+
 ```bash
 S=~/.claude/skills/reshelf/scripts
 python3 $S/shelf.py find <terms...>              # step 1: Top Shelf matches
 python3 $S/shelf.py find --collector <terms...>  # step 2: The Collector, only if needed
 python3 $S/shelf.py find --top                   # the whole Top Shelf, recently added first
+python3 $S/shelf.py find --ui [terms...]         # repos they marked for their UI, for design work
 python3 $S/shelf.py clone <name-or-github-url>   # dry run: destination + license
 python3 $S/shelf.py clone <name-or-github-url> --yes   # clone, ONLY after the user said yes
 python3 $S/shelf.py fits                         # their own repos under My Repos, last run
 python3 $S/shelf.py fits <repo>                  # shelf repos that fit one of them, with why
 python3 $S/shelf.py fits --here                  # the same for the repo you are working in
 python3 $S/shelf.py used <name> --what "..."      # after borrowing code: thank-you line + record
+        # options: --dry-run (show, write nothing), --project <name> (when the folder's
+        # name is not the project's), --compatible (share-alike, only after the user said
+        # their project's license allows it)
+python3 $S/shelf.py reshelfed                    # what their projects used, license, starred or not
+python3 $S/shelf.py reshelfed --json             # the same as JSON
+python3 $S/shelf.py reshelfed --star <name> --yes   # star on GitHub, ONLY after the user said yes
 python3 $S/shelf.py fits <repo> --hide <name> [--hide <name> ...] --yes   # after checking its fits
 python3 $S/shelf.py fits <repo> --used <name> --what "..." --yes         # a fit you borrowed from
 bash    $S/shelf-map.sh ["<Category>" | --all]   # browse what's on disk by category
@@ -62,9 +77,12 @@ user can show them again there).
 
 Two marks the user sets in the app show under a repo in `find` and `fits`:
 
-- `UI: you like its UI`: they like how its app looks. When the task touches the look
-  (layout, controls, colors, motion), study this repo's UI first, from its screenshots and
-  its view code. Its code can still be used for anything else, like any shelf repo.
+- `UI: you like its UI` (the brush in the app): they like how its app looks. When the
+  task designs or changes a screen (layout, controls, colors, motion), run
+  `shelf.py find --ui` first (add terms to narrow it) and study those repos' look before
+  anything else, from their screenshots and view code, and say which one the idea came
+  from. Their code can still be used for anything else, like any shelf repo, by its
+  license group.
 - `reshelfed in: <your project>, ...`: their projects that already borrowed code from it. A repo
   that already worked in one of their projects is a safer pick for the next one.
 
@@ -77,6 +95,38 @@ swiftui"), not a sentence.
 Results are ordered by how well they match the terms, then by **most recently added**
 (what they saved lately is usually closest to what they are working on now). Use the
 date as a tiebreaker, never over real relevance.
+
+## Licenses: one rule, said first
+
+Every license falls in one of four groups, the same as in the app. `find`, `fits`, `clone`
+and `reshelfed` print the group in the license line. Cloning to read is fine in every group.
+
+1. **Permissive** (MIT, BSD, Apache 2.0, ISC, zlib, public domain): fine to reuse. Keep
+   the copyright notice and the license text with the code; for Apache also its NOTICE
+   file and a note of what was changed.
+2. **Share-alike** (GPL, AGPL, LGPL, MPL, EPL, EUPL, CC-BY-SA): read and learn. Its code
+   goes only into a project under a license that allows it (for GPL and AGPL, the whole
+   project under that license; for LGPL, MPL and EPL, changes to their own files stay open).
+3. **Limited use** (BUSL, SSPL, Elastic, PolyForm, non-commercial or no-derivatives
+   Creative Commons, Commons Clause, proprietary): read and learn only. No license of
+   your own project makes reuse allowed; it needs the author's permission.
+4. **No clear license**: none at all (read only, never copy; the author can add a license),
+   or one reshelf does not know or GitHub could not match (read its LICENSE file; until
+   then, read only). Never a fit.
+
+Every time you name, recommend, clone or record a repo, say its group in one plain line
+before anything else about reuse. A recommendation never comes without it. "Can I use
+this?" is answered by the group, never by a guess. Be plain and kind, never scolding.
+The way it sounds:
+
+- Permissive: "MIT, so you can reuse it. Keep its copyright line and license text with
+  the code you take."
+- Share-alike: "GPL-3.0: great to learn from. Its code can only go into a project that is
+  GPL too, so for your app take the idea and write it your own way."
+- Limited use: "BUSL-1.1, so it is learn-only. The license limits how it can be used;
+  copying its code would need the author's permission."
+- No clear license: "No license, so it is read only. Learn from it, but don't copy its
+  code; the author would need to add a license first."
 
 ## How to work through a request
 
@@ -111,7 +161,7 @@ Read enough to actually reason. Don't recommend from the one-line description.
 Give one clear pick with reasons, and a runner-up. **Always include the license line.**
 
 ```
-Best fit for <goal>: <repo>  (Top Shelf, cloned at ~/reshelf/repos/<Category>/<repo>)
+Best fit for <goal>: <repo>  (Top Shelf, cloned at <the path find printed>)
   Why: <relevance, stack fit, clarity, recency>
   License: <note from find>
   Look at: <specific files or dirs>
@@ -122,21 +172,13 @@ Runner-up: <repo>, <when you'd pick this instead>
 If nothing fits well, say so. A weak forced pick is worse than "none of these really
 fit; here's the closest, and here's what you could capture next".
 
-**License warnings are not optional.** When `find` says:
-
-- `NO LICENSE`: tell them up front. They can read and learn from it, but must not copy
-  its code into their projects.
-- `UNCLEAR LICENSE`: tell them, and read the repo's LICENSE file before any reuse.
-- strong or weak copyleft, or source-available: say what that means for their project
-  before borrowing code.
-
 ### 5. Clone on approval (when the pick isn't cloned)
 
 When they want to learn from or use a repo that isn't cloned yet:
 
 1. Run the dry run: `shelf.py clone <name>`. It shows where the clone would go and the
    license.
-2. Ask them in one line: "Clone <repo> into ~/reshelf/repos/<Category>/? License: <note>."
+2. Ask them in one line: "Clone <repo> into <the folder the dry run printed>? License: <note>."
 3. Only after a clear yes: `shelf.py clone <name> --yes`. One yes covers one repo.
 4. Then read the source from the new folder and carry on.
 
@@ -151,9 +193,14 @@ Close every recommendation by offering both paths:
 
 - **Learn**: walk the specific files and functions, explain the pattern and the *why*,
   and pull out the reusable technique from *this* code, not a generic tutorial.
-- **Use**: adapt it into their current project. Borrow the pattern or lift code, wire it
-  to their setup, call out what to change. **Mind the license** (step 4), keep
-  attribution where required.
+- **Use**: adapt it into their current project, by its license group. Permissive: borrow
+  the pattern or the code, keep the notice. Share-alike: only into a project under a
+  license that allows it; otherwise the idea, written their own way. Limited use: the
+  idea only, unless the author gave permission. No clear license: the idea only, never
+  the code.
+
+If they haven't said which, infer from context (mid-build: likely Use; exploring: likely
+Learn) or ask.
 
 ### 7. Say thank you when code is borrowed
 
@@ -167,15 +214,27 @@ python3 $S/shelf.py used <name> --what "the folder watcher, adapted"
 It adds one line to the project's `ACKNOWLEDGEMENTS.md` (repo, author, license, what was
 borrowed; the file is made if missing, a repo already thanked gets no second line), and
 records "Reshelfed in <project>" for reshelf, which shows it the next time its window is
-active. `--dry-run` shows both without writing. It refuses a repo with no clear license:
-that code must not be copied. Recording does not replace the license rule: an MIT or
-Apache notice still travels with the copied code.
+active. `--dry-run` shows both without writing. It follows the license groups: no clear
+license and limited use are refused (that code must not be copied); share-alike stops and
+asks, and goes on with `--compatible` only after the user said their project's license
+allows it.
+Recording a use never replaces the license check: a permissive notice still travels with
+the copied code. Writing to `~/reshelf/used-inbox.jsonl` yourself is not a way around
+`used`: always record through `used`.
 
-A GitHub star is the user's call: offer it in one line, and star only after they say yes
-(`gh api -X PUT user/starred/<owner>/<repo>`).
+**Every time** `used` (or `fits --used`) records a repo, offer a GitHub star for it in the
+same reply, in one line: "Star <owner>/<repo> on GitHub to thank its author? yes / no".
+A star is the user's call: star only after they say yes
+(`shelf.py reshelfed --star <name> --yes`, or `gh api -X PUT user/starred/<owner>/<repo>`).
 
-If they haven't said which, infer from context (mid-build: likely Use; exploring: likely
-Learn) or ask.
+### 8. What their projects used
+
+When they ask what is Reshelfed, or which repos their apps use, run `shelf.py reshelfed`.
+It lists every repo by their project, with its license line and whether they starred it on
+GitHub (it reads GitHub, changes nothing). Say each repo's license group, then end with
+one line offering stars for the ones not starred yet: "Star these 6 on GitHub? yes /
+pick / no". Star only after their yes, only the ones they named (`reshelfed --star <name>
+... --yes`, one star per repo), and say which you starred.
 
 ### Source as context: ground new code in a cloned repo
 
@@ -190,12 +249,17 @@ source**, not memory of its API:
 
 ## Guardrails
 
-- **Clones are read-only.** Don't edit, build, run, `git pull`, or modify anything under
-  `~/reshelf/repos`. Updating clones is the app's job.
+- **Clones are read-only.** Don't edit, build, run, `git pull`, or modify anything in the
+  clone folder (default `~/reshelf/repos`). Updating clones is the app's job.
 - **The writes are `shelf.py clone --yes`, only after the user said yes** in this
   conversation, for that repo (never clone in bulk, never clone "to check"), and
-  `shelf.py used`, only after code was really borrowed into their project, and
-  `shelf.py fits <repo> --hide` / `--used` for fits you checked (they only hide them).
+  `shelf.py used`, only after code was really borrowed into their project (never a direct
+  write to the inbox file), `shelf.py reshelfed --star ... --yes` after their yes, and
+  `shelf.py fits <repo> --hide` / `--used` for fits you checked (`--hide` only hides;
+  `--used` records the borrowing exactly as `used` does, thank-you line included, then
+  hides the fit).
+- **Never set `RESHELF_HOME` or `RESHELF_CLONE_ROOT`.** They are for tests: the app reads
+  only `~/reshelf`, so lines written elsewhere are never applied.
 - **Never star a repo on GitHub without the user's yes.**
 - **Don't execute repo code or install its dependencies** just to inspect it.
 - **Never use the Yard Sale.**

@@ -13,6 +13,9 @@ struct FitsListModel {
     let hiddenCount: Int
     /// Saved fits that Settings > Fits leaves out right now.
     let filteredCount: Int
+    /// Fits left out because their repo has no clear license: always, not a
+    /// Fits filter, so the footer names them on their own.
+    let noClearLicenseCount: Int
     /// Saved fits the last run pushed off to make room (best first).
     let madeRoom: [ToolProject]
     /// The limit this list uses (Keep needs it).
@@ -31,10 +34,17 @@ struct FitsListModel {
         hiddenCount = mine.filter(\.isHidden).count
         let passing = Self.shown(mine, byKey: byKey, repo: repo, filters: filters, limit: limit, facts: facts,
                                  now: now)
-        filteredCount = mine.filter { !$0.isHidden && !$0.isBumped && byKey[$0.repoKey] != nil }.count
-            - passing.count
+        let listed = mine.filter { fit in
+            !fit.isHidden && !fit.isBumped && byKey[fit.repoKey].map { $0.status != .yardSale } == true
+        }
+        noClearLicenseCount = listed.filter { fit in
+            guard let project = byKey[fit.repoKey] else { return false }
+            let license = project.license.isEmpty ? (facts[fit.repoKey]?.license ?? "") : project.license
+            return FitFilters.isNeverAFit(license)
+        }.count
+        filteredCount = listed.count - passing.count - noClearLicenseCount
         madeRoom = mine.filter { $0.isBumped && !$0.isHidden }.sorted { $0.score > $1.score }
-            .compactMap { byKey[$0.repoKey] }
+            .compactMap { byKey[$0.repoKey] }.filter { $0.status != .yardSale }
         self.limit = limit
         fitCount = passing.count
         isSearching = !search.isEmpty
@@ -54,13 +64,14 @@ struct FitsListModel {
     }
 
     /// The fits shown for one repo, in list order: not hidden, still on the
-    /// catalog, passing Settings > Fits. The sidebar count uses it too.
+    /// catalog and not since moved to Yard Sale (review A21; the skill's
+    /// `_shown_fits` too), passing Settings > Fits. The sidebar count uses it too.
     static func shown(_ fits: [RepoFit], byKey: [String: ToolProject], repo: MyRepo, filters: FitFilters,
                       limit: Int = .max, facts: [String: RepoFacts], now: Date = Date()) -> [(RepoFit, ToolProject)] {
         let passing = fits.filter { $0.myRepoID == repo.id && !$0.isHidden && !$0.isBumped }
             .sorted { $0.rank < $1.rank }
             .compactMap { fit -> (RepoFit, ToolProject)? in
-                guard let project = byKey[fit.repoKey],
+                guard let project = byKey[fit.repoKey], project.status != .yardSale,
                       filters.allows(projectLanguage: repo.language, facts: facts[fit.repoKey],
                                      license: project.license, lastUpdated: project.lastUpdatedDate, now: now)
                 else { return nil }
@@ -93,6 +104,7 @@ struct FitsListModel {
         if !newIDs.isEmpty { parts.append("\(newIDs.count) new since the run before") }
         if hiddenCount > 0 { parts.append("\(hiddenCount) hidden") }
         if filteredCount > 0 { parts.append("\(filteredCount) left out by Fits filters") }
+        if noClearLicenseCount > 0 { parts.append("\(noClearLicenseCount) without a clear license") }
         if !repo.lastRunNote.isEmpty { parts.append(repo.lastRunNote) }
         return parts.joined(separator: " · ")
     }
@@ -211,6 +223,7 @@ struct HiddenFitsSheet: View {
     var body: some View {
         let repo = repos.first { $0.id == repoID }
         let hidden = fits.filter { $0.myRepoID == repoID && $0.isHidden }.sorted { $0.rank < $1.rank }
+        let names = hidden.isEmpty ? [:] : FitNames.byKey(projects)
         VStack(alignment: .leading, spacing: 0) {
             Text("Hidden from \(repo?.displayName ?? "this repo")")
                 .font(.system(size: 14, weight: .semibold))
@@ -233,7 +246,7 @@ struct HiddenFitsSheet: View {
                     VStack(spacing: 0) {
                         ForEach(hidden) { fit in
                             HStack {
-                                Text(name(of: fit.repoKey))
+                                Text(names[fit.repoKey] ?? fit.repoKey)
                                     .font(.system(size: 13))
                                 Spacer()
                                 Button("Show Again") {
@@ -258,10 +271,6 @@ struct HiddenFitsSheet: View {
             .padding(14)
         }
         .frame(width: 380)
-    }
-
-    private func name(of key: String) -> String {
-        projects.first { GitHubRepositoryURL.dedupKey(for: $0.githubURL) == key }?.name ?? key
     }
 }
 

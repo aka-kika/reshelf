@@ -2,10 +2,40 @@ import AppKit
 import SwiftUI
 
 enum ShelfWindowChrome {
+    /// The catalog window (not Settings or the Guide), for actions that must
+    /// reach it whichever window is in front.
+    static weak var mainWindow: NSWindow?
+
+    /// A sheet (Quick Capture, Edit, the search panel, Import…) is open on the
+    /// catalog window. Menu shortcuts still reach the window behind a sheet,
+    /// so ⌘T / ⌘Y moved the repo behind an Edit sheet and ⌘K queued a second
+    /// sheet (review A18): those actions wait until the sheet is closed.
+    static var hasOpenSheet: Bool { mainWindow?.attachedSheet != nil }
+
+    /// The catalog window is the one in front. With Settings or the Guide in
+    /// front, ⌘T / ⌘Y / ⌘⇧G moved the repo selected behind them (review C, F17).
+    static var catalogIsKey: Bool {
+        guard let mainWindow else { return false }
+        return NSApp.keyWindow === mainWindow
+    }
+
+    /// The split view controller behind the catalog window's sidebar.
+    static func splitController(in window: NSWindow) -> NSSplitViewController? {
+        window.contentView?.descendantSplitViews().first?.delegate as? NSSplitViewController
+    }
+
     static func apply(to window: NSWindow) {
+        mainWindow = window
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.styleMask.insert(.fullSizeContentView)
+        // An empty unified toolbar: macOS then makes the title bar 52 pt and
+        // puts the traffic lights at 26, 26, as in every Mac app (Design Ops,
+        // Traffic lights). No items: the column headers are the bar.
+        if window.toolbar == nil {
+            window.toolbar = NSToolbar(identifier: "reshelf.main")
+        }
+        window.toolbarStyle = .unified
         window.toolbar?.displayMode = .iconOnly
         // Drop the system title-bar separator (the faint light-gray line macOS
         // draws across the top under full-size content). Our own aligned header
@@ -13,7 +43,7 @@ enum ShelfWindowChrome {
         window.titlebarSeparatorStyle = .none
         // Opaque dark base so nothing translucent samples the bright desktop and
         // bleeds a light line along the top edge.
-        window.backgroundColor = .windowBackgroundColor
+        window.backgroundColor = ShelfTheme.paperNS
         installTitlebarClickRouter(in: window)
     }
 
@@ -69,6 +99,7 @@ enum ShelfWindowChrome {
 
         flattenChromeMaterials(in: window)
         hideTitlebarBackdrops(in: window)
+        quietSidebarSelection(in: contentView)
 
         // Keep re-applying briefly: SwiftUI rebuilds can restore the shadow.
         if attemptsRemaining > 0 {
@@ -113,6 +144,19 @@ enum ShelfWindowChrome {
     /// Verified live — the stray pair was `NSScrollPocket` + `BackdropView` on
     /// `ListCoreScrollView` at exactly the sidebar width, blurring its top rows.
     private static var backdropGuardKey: UInt8 = 0
+
+    /// The sidebar draws its selected row itself (a soft tint, the label in
+    /// the link blue: SidebarRowLook); the system's solid accent fill is off.
+    /// The project list is a scroll view, so the only table here is the sidebar.
+    static func quietSidebarSelection(in view: NSView) {
+        for sub in view.subviews {
+            if let table = sub as? NSTableView {
+                if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+            } else {
+                quietSidebarSelection(in: sub)
+            }
+        }
+    }
 
     static func hideTitlebarBackdrops(in window: NSWindow) {
         guard let contentView = window.contentView else { return }
@@ -289,6 +333,9 @@ struct MainWindowChromeConfigurator: NSViewRepresentable {
             lastChromePass = ProcessInfo.processInfo.systemUptime
             ShelfWindowChrome.hideTitlebarBackdrops(in: window)
             ShelfWindowChrome.installTitlebarClickRouter(in: window)
+            // SwiftUI can rebuild the sidebar's table later: keep the system's
+            // solid selection off on every pass (review O3).
+            if let content = window.contentView { ShelfWindowChrome.quietSidebarSelection(in: content) }
         }
     }
 
@@ -403,6 +450,7 @@ final class TitlebarClickRouterView: NSView {
         // so a cheap watchdog keeps the standing frames true (4 rect conversions
         // per tick; writes only when a frame actually changed).
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.matchWindowWidth()
             self?.syncHoles(syncBlockingViews: true)
         }
         timer.tolerance = 0.1
@@ -414,6 +462,22 @@ final class TitlebarClickRouterView: NSView {
     override func layout() {
         super.layout()
         syncHoles(syncBlockingViews: true)
+    }
+
+    /// AppKit keeps a `.right` accessory at the width it was given and pins it
+    /// to the right edge. Made at launch width, the band stopped short of the
+    /// left side once the window grew, so the sidebar button there (x 80 with
+    /// the sidebar closed) got no clicks (Kika, 21 Nov: "when side bar closed
+    /// the icon dont work"). Keep the band as wide as the window.
+    /// It also takes the title bar's full height (52 pt with the toolbar), or
+    /// the lower half of the header buttons got no clicks.
+    private func matchWindowWidth() {
+        guard let window else { return }
+        let titlebarHeight = max(28, window.frame.height - window.contentLayoutRect.height)
+        let wanted = NSSize(width: window.frame.width, height: titlebarHeight)
+        guard abs(frame.width - wanted.width) > 0.5 || abs(frame.height - wanted.height) > 0.5 else { return }
+        setFrameSize(wanted)
+        superview?.needsLayout = true
     }
 
     override func setFrameOrigin(_ newOrigin: NSPoint) {
@@ -453,8 +517,17 @@ final class TitlebarClickRouterView: NSView {
 
     private func syncHoles(syncBlockingViews: Bool) {
         guard let window else { return }
-        let anchors = TitlebarClickAnchorRegistry.shared.liveAnchors(in: window)
-        let frames = anchors.map { $0.convert($0.bounds, to: nil) }
+        // In full screen this accessory lives in the title bar's own window,
+        // while the header's buttons stay in the catalog window: look them up
+        // there and place the holes through screen coordinates (review W3;
+        // a click on the inspector button did nothing in full screen).
+        let host = ShelfWindowChrome.mainWindow ?? window
+        let anchors = TitlebarClickAnchorRegistry.shared.liveAnchors(in: host)
+        let frames = anchors.map { anchor -> NSRect in
+            let inHost = anchor.convert(anchor.bounds, to: nil)
+            guard host !== window else { return inHost }
+            return window.convertFromScreen(host.convertToScreen(inHost))
+        }
         while holes.count < anchors.count {
             let hole = TitlebarClickHoleView()
             addSubview(hole)
@@ -523,6 +596,9 @@ final class TitlebarClickHoleView: NSButton {
         isBordered = false
         isTransparent = true
         refusesFirstResponder = true
+        // Invisible stand-ins: VoiceOver reads the real buttons, not these
+        // nameless copies (DeepSeek 39).
+        setAccessibilityElement(false)
     }
 
     required init?(coder: NSCoder) {
@@ -558,11 +634,19 @@ final class TitlebarClickHoleView: NSButton {
     }
 
     /// Nearest AppKit control in the content hierarchy under a window point
-    /// (e.g. the SwiftUIPopupButton backing a SwiftUI Menu).
+    /// (e.g. the SwiftUIPopupButton backing a SwiftUI Menu). In full screen
+    /// this hole sits in the title bar's own window while the menus stay in
+    /// the catalog window: look there, through screen coordinates (review
+    /// A20: Sort and Language did nothing in full screen).
     private func underlyingControl(at locationInWindow: NSPoint) -> NSControl? {
-        guard let window, let contentView = window.contentView else { return nil }
+        guard let window else { return nil }
+        let host = ShelfWindowChrome.mainWindow ?? window
+        guard let contentView = host.contentView else { return nil }
+        let point = host === window
+            ? locationInWindow
+            : host.convertPoint(fromScreen: window.convertPoint(toScreen: locationInWindow))
         let root = contentView.superview ?? contentView
-        var view = contentView.hitTest(root.convert(locationInWindow, from: nil))
+        var view = contentView.hitTest(root.convert(point, from: nil))
         while let current = view {
             if let control = current as? NSControl {
                 return control

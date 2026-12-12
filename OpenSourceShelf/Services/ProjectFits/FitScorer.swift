@@ -10,7 +10,7 @@ import Foundation
 /// share, weighted by how rare a word is on the shelf and among her own
 /// repos), with repos that fit many of her repos pushed down. Round 2 (10
 /// Nov) dropped Apple's sentence embedding: on her shelf it rated a Markdown
-/// notes app closer to Sift than the uninstallers that really fit.
+/// notes app closer to a Mac cleanup app than the uninstallers that really fit.
 enum FitScorer {
     /// Bumped when the scoring changes, so the next New Fits checks
     /// the whole shelf instead of only what is new.
@@ -32,8 +32,8 @@ enum FitScorer {
     }
     /// Below this TF-IDF cosine a repo does not fit, however it ranks: an
     /// empty list beats padding (Kika: "If nothing fits, say so").
-    /// Calibrated on Kika's shelf (10 Nov): real fits for Sift and Kartina
-    /// scored 0.09 to 0.21, single-word coincidences 0.05 to 0.08.
+    /// Calibrated on the real shelf (10 Nov): real fits for two of her Mac
+    /// apps scored 0.09 to 0.21, single-word coincidences 0.05 to 0.08.
     static let minScore = 0.07
     /// A fit shares at least this many of the project's strong words: one
     /// shared word ("repo", "temperature") is a coincidence.
@@ -195,8 +195,22 @@ enum FitScorer {
         let ownIDF: (String) -> Double
     }
 
-    static func weights(candidates: [Candidate], ownTexts: [String]) -> Weights {
-        let counts = candidates.map { termCounts(tokens($0.text)) }
+    /// Word counts of shelf repos, kept for one run: its second pass reads
+    /// the whole shelf again, but only the shortlist's text changed (review
+    /// C, M6: the shelf was tokenized twice). A hit needs the same text.
+    final class TermCountCache {
+        private var byKey: [String: (text: String, counts: [String: Int])] = [:]
+
+        func counts(_ candidate: Candidate) -> [String: Int] {
+            if let hit = byKey[candidate.key], hit.text == candidate.text { return hit.counts }
+            let counts = FitScorer.termCounts(FitScorer.tokens(candidate.text))
+            byKey[candidate.key] = (candidate.text, counts)
+            return counts
+        }
+    }
+
+    static func weights(candidates: [Candidate], ownTexts: [String], cache: TermCountCache? = nil) -> Weights {
+        let counts = candidates.map { cache?.counts($0) ?? termCounts(tokens($0.text)) }
         var df: [String: Int] = [:]
         for doc in counts { for term in doc.keys { df[term, default: 0] += 1 } }
         let n = Double(candidates.count)
@@ -250,9 +264,10 @@ enum FitScorer {
     ///   that mentions Markdown), so it is pushed down and the specific fits
     ///   win. It is never removed for that alone.
     /// - Top Shelf gets a small lift: it wins a near tie, never a fixed slot.
-    static func score(project: String, others: [String] = [], candidates: [Candidate]) -> [Scored] {
+    static func score(project: String, others: [String] = [], candidates: [Candidate],
+                      cache: TermCountCache? = nil) -> [Scored] {
         guard !candidates.isEmpty else { return [] }
-        let w = weights(candidates: candidates, ownTexts: [project] + others)
+        let w = weights(candidates: candidates, ownTexts: [project] + others, cache: cache)
         let q = query(project, w)
         let otherQueries = others.map { query($0, w) }.filter { $0.norm > 0 }
         return candidates.indices.map { i in
@@ -272,7 +287,7 @@ enum FitScorer {
         }
     }
 
-    private static func termCounts(_ tokens: [String]) -> [String: Int] {
+    fileprivate static func termCounts(_ tokens: [String]) -> [String: Int] {
         var counts: [String: Int] = [:]
         for t in tokens { counts[t, default: 0] += 1 }
         return counts
@@ -290,12 +305,15 @@ enum FitScorer {
         sqrt(v.values.reduce(0) { $0 + $1 * $1 })
     }
 
-    /// Best first by the final score; a tie goes to Top Shelf, then the name.
+    /// Best first by the final score; a tie goes to Top Shelf, then the name,
+    /// then the GitHub key, so two same-named repos keep one order from run to
+    /// run and the shortlist's edge does not flip (review C, M34).
     static func ordered(_ scored: [Scored]) -> [Scored] {
         scored.sorted {
             if $0.score != $1.score { return $0.score > $1.score }
             if $0.candidate.isTopShelf != $1.candidate.isTopShelf { return $0.candidate.isTopShelf }
-            return $0.candidate.name < $1.candidate.name
+            if $0.candidate.name != $1.candidate.name { return $0.candidate.name < $1.candidate.name }
+            return $0.candidate.key < $1.candidate.key
         }
     }
 
@@ -542,6 +560,27 @@ struct FitFilters: Codable, Equatable, Sendable {
         return parts.joined(separator: " ")
     }
 
+    /// No clear license: none found (empty or "none") or one GitHub could not
+    /// match (NOASSERTION, "other"). Such a repo is never a fit, always, not a
+    /// setting (Kika, 29 Nov: "make sure repos with no clear license don't go
+    /// into fits"). Narrower than the four-group rule: `isNeverAFit` is what
+    /// fits use; this one backs `ToolProject.hasMissingLicense` (the bulk
+    /// Yard Sale move).
+    static func hasNoClearLicense(_ license: String) -> Bool {
+        let k = license.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return k.isEmpty || k == "none" || k == "noassertion" || k == "other"
+    }
+
+    /// Never a fit: no clear license in the license rule's sense, so also a
+    /// license reshelf does not know (review L4). The same group as the
+    /// inspector and the skill (LicenseGroup).
+    static func isNeverAFit(_ license: String) -> Bool {
+        LicenseGroup.of(license) == .noClearLicense
+    }
+
+    /// One plain line where fits are set up.
+    static let noClearLicenseNote = "Repos without a clear license are left out of fits."
+
     /// GPL-2.0, GPL-3.0, AGPL-3.0 and their "-only"/"-or-later" forms; not LGPL.
     static func isStrongCopyleft(_ license: String) -> Bool {
         let upper = license.uppercased()
@@ -557,6 +596,7 @@ struct FitFilters: Codable, Equatable, Sendable {
     /// everything through.
     func allows(projectLanguage: String, language: String, isArchived: Bool, license: String,
                 updated: Date?, now: Date = Date()) -> Bool {
+        if Self.isNeverAFit(license) { return false }
         if sameLanguage, !projectLanguage.isEmpty,
            language.caseInsensitiveCompare(projectLanguage) != .orderedSame { return false }
         if hideArchived, isArchived { return false }

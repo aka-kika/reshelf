@@ -203,7 +203,7 @@ struct QuickCaptureSheet: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(ShelfTheme.accent.opacity(0.08)))
     }
 
     private func openExisting() {
@@ -231,7 +231,7 @@ struct QuickCaptureSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 9))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name.isEmpty ? "Repository" : name)
+                    Text(name.isEmpty ? "Repo" : name)
                         .font(.system(size: 17, weight: .semibold))
                         .lineLimit(1)
                     if let owner = repoOwner {
@@ -510,8 +510,8 @@ struct QuickCaptureSheet: View {
         lastAIUseCases = ""
         lastAINote = ""
         name = info.fullName?.components(separatedBy: "/").last ?? name
-        shortDescription = info.description ?? ""
-        longDescription = info.description ?? ""
+        shortDescription = info.cleanDescription ?? ""
+        longDescription = info.cleanDescription ?? ""
         websiteURL = info.homepage ?? ""
         stars = info.stars.map(GitHubRepoInfo.formattedStars) ?? ""
         license = info.licenseText
@@ -532,7 +532,7 @@ struct QuickCaptureSheet: View {
         category = CategoryClassifier.classify(
             language: info.language,
             topics: info.topics,
-            description: info.description,
+            description: info.cleanDescription,
             name: info.fullName?.components(separatedBy: "/").last
         )
 

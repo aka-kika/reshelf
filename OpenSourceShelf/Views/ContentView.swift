@@ -193,11 +193,9 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var pendingCaptureURL: String = ""
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var isSidebarVisible = true
     @State private var showsInspectorColumn = true
     @AppStorage("inspectorPanelWidth") private var inspectorWidth: Double = ShelfLayout.inspectorWidth.ideal
     @State private var isResizingInspector = false
-    @State private var isApplyingColumnVisibility = false
     @EnvironmentObject private var appRefreshStore: AppRefreshStore
     @AppStorage(CloneLocation.storageKey) private var cloneRootPathSetting = ""
 
@@ -231,15 +229,12 @@ struct ContentView: View {
                         get: { quickCaptureRequest != nil },
                         set: { if !$0 { quickCaptureRequest = nil } }
                     ),
-                    onSave: { project in
-                        listSelection = .project(project.id)
-                        searchText = ""
-                    },
+                    onSave: { project in showSaved(project.id) },
                     initialURL: request.url,
                     onOpenExisting: { project in revealProject(project.id) }
                 )
             }
-            // reshelf://add?url=… from another app (Undrdr Drop's "Send to reshelf"):
+            // reshelf://add?url=… from another app (another app's "Send to reshelf"):
             // saves straight into The Collector, no sheet.
             .onOpenURL { link in
                 guard let url = LinkCaptureService.githubURL(from: link) else { return }
@@ -247,7 +242,7 @@ struct ContentView: View {
                 Task { @MainActor in
                     switch await LinkCaptureService.capture(url, context: context) {
                     case .added(let project):
-                        listSelection = .project(project.id)
+                        showSaved(project.id)
                     case .duplicate(let project):
                         revealProject(project.id)
                     case .failed(let message):
@@ -299,13 +294,17 @@ struct ContentView: View {
             // the app is when out-of-app changes (Finder moves, Trash restores,
             // CLI clones) can have happened — rescan so badges don't go stale.
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                UsedInbox.drain(in: modelContext)
-                FitsInbox.drain(in: modelContext)
+                let applied = UsedInbox.drain(in: modelContext) + FitsInbox.drain(in: modelContext)
                 // The clones folder may have appeared since (first clone, a drive plugged in).
                 CloneFolderWatcher.shared.startIfWaiting()
                 Task {
-                    await CatalogCloneService.refreshCloneIndex()
-                    appRefreshStore.handle(.catalogStateUpdated)
+                    // Redraw (and reload the GitHub info) only when a clone
+                    // changed or an inbox applied something: every return to
+                    // the app used to (145 ms at 3,000 repos; review C, M2 F1).
+                    // The metadata store is written only by the app, which
+                    // sends its own refresh.
+                    let clonesChanged = await CatalogCloneService.refreshCloneIndex()
+                    if clonesChanged || applied > 0 { appRefreshStore.handle(.catalogStateUpdated) }
                 }
             }
             // Live clones folder: a clone made or trashed outside reshelf
@@ -388,6 +387,25 @@ struct ContentView: View {
         VStack(spacing: 0) {
             catalogSplitView
         }
+        .overlay { windowToggles }
+    }
+
+    /// The sidebar and inspector buttons belong to the window, not a column
+    /// (Design Ops, Sidebar and Inspector): fixed on the traffic lights' line,
+    /// so they stay put when their panel closes.
+    private var windowToggles: some View {
+        GeometryReader { geometry in
+            HeaderChromeButton(systemImage: "sidebar.left", help: "Toggle Sidebar (⌘S)") {
+                NotificationCenter.default.post(name: .toggleSidebarColumn, object: nil)
+            }
+            .position(ShelfLayout.sidebarToggleCenter)
+            HeaderChromeButton(systemImage: "sidebar.right", help: "Toggle Inspector (⌘I)") {
+                NotificationCenter.default.post(name: .toggleInspectorColumn, object: nil)
+            }
+            .position(x: geometry.size.width - ShelfLayout.inspectorToggleFromRight,
+                      y: ShelfLayout.sidebarToggleCenter.y)
+        }
+        .ignoresSafeArea()
     }
 
     private func handleCommandPaletteDismiss() {
@@ -449,20 +467,21 @@ struct ContentView: View {
         // Fetch here, not from @Query: a restore that just ran has written
         // the rows, and the query can still be the empty list from launch.
         mergeCategoriesIfNeeded()
-        reclassifyProjectsIfNeeded()
-        repairSchemelessLinks()
+        // One fetch for the rest of launch (review C, M7: it fetched three
+        // times); nothing below adds or removes a repo.
+        let projects = freshProjects()
+        reclassifyProjectsIfNeeded(projects)
+        repairSchemelessLinks(projects)
         // "Reshelfed in" records and fits agents hid while reshelf was closed.
         UsedInbox.drain(in: modelContext)
         FitsInbox.drain(in: modelContext)
-        let projects = freshProjects()
         let folders = freshFolders()
         // Clones an older build made in a custom folder get their marker.
         CatalogCloneService.adoptLegacyClonesIfNeeded(projects)
         // Tidy any legacy flat clones into their category subfolders.
         CatalogCloneService.migrateClonesIntoCategoryFolders(projects)
-        CatalogBackupService.writeSnapshot(projects, folders: folders)
-        ensureCatalogSelectionIfNeeded()
-        applyColumnVisibility()
+        // Written off the main thread: the window does not wait for it (F4).
+        CatalogBackupService.writeSnapshotInBackground(projects, folders: folders)
     }
 
     private var commandPaletteProjectSelection: Binding<UUID?> {
@@ -491,6 +510,17 @@ struct ContentView: View {
         }
     }
 
+    /// A repo just saved: selected, search cleared. A My Repo's fits list
+    /// cannot show it (review A19), so the list goes back to All Repos then.
+    private func showSaved(_ id: UUID) {
+        if sidebarSelection?.myRepoID != nil {
+            revealProject(id)
+            return
+        }
+        listSelection = .project(id)
+        searchText = ""
+    }
+
     /// ⌘V with a GitHub repo link on the clipboard (and no text field focused):
     /// open Quick Capture with it. The sheet itself handles "already shelved".
     private func captureFromClipboard(_ url: String) {
@@ -517,15 +547,11 @@ struct ContentView: View {
         .toolbar(removing: .sidebarToggle)
         .hidesTopScrollEdgeEffect()
         .background {
-            Color(nsColor: .windowBackgroundColor)
+            ShelfTheme.paper
                 .ignoresSafeArea()
         }
         .background(MainWindowChromeConfigurator())
         .background(ClipboardCaptureMonitor(onPasteRepoURL: captureFromClipboard))
-        .onChange(of: columnVisibility) { _, newValue in
-            guard !isApplyingColumnVisibility else { return }
-            isSidebarVisible = (newValue == .all)
-        }
         .id("catalog-split-view")
     }
 
@@ -535,7 +561,7 @@ struct ContentView: View {
         HStack(spacing: 0) {
             catalogPrimaryColumn
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(ShelfTheme.paper)
 
             if showsTrailingColumn {
                 ResizeDivider(
@@ -550,7 +576,7 @@ struct ContentView: View {
                 trailingPanel
                     .frame(maxHeight: .infinity)
                     .frame(width: CGFloat(inspectorWidth))
-                    .background(Color(nsColor: .windowBackgroundColor))
+                    .background(ShelfTheme.paper)
                     .clipped()
             }
         }
@@ -587,12 +613,17 @@ struct ContentView: View {
     private func toggleSidebarColumn() {
         // Route through AppKit — same mechanism the toolbar sidebar button uses.
         // Programmatic columnVisibility writes are silently ignored on macOS.
-        NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
+        // Sent to the main window's split view, not the first responder: with
+        // Settings or the Guide in front, the action found nothing (mcode 14).
+        guard let window = ShelfWindowChrome.mainWindow ?? NSApp.mainWindow else { return }
+        if let controller = ShelfWindowChrome.splitController(in: window) {
+            controller.toggleSidebar(nil)
+        } else {
+            NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
+        }
         // Re-flatten the divider: showing the sidebar can restore the system
         // drop shadow on the split item.
-        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
-            ShelfWindowChrome.flattenSidebarDivider(in: window, attemptsRemaining: 4)
-        }
+        ShelfWindowChrome.flattenSidebarDivider(in: window, attemptsRemaining: 4)
     }
 
     private func toggleInspectorColumn() {
@@ -601,23 +632,13 @@ struct ContentView: View {
         }
     }
 
-    private func applyColumnVisibility() {
-        isApplyingColumnVisibility = true
-        withAnimation(.easeInOut(duration: 0.2)) {
-            columnVisibility = isSidebarVisible ? .all : .doubleColumn
-        }
-        DispatchQueue.main.async {
-            isApplyingColumnVisibility = false
-        }
-    }
-
     private var sidebarColumn: some View {
         SidebarColumnHost(current: sidebarSelection, selection: $sidebarSelection)
         .equatable()
         .id("catalog-sidebar")
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // macOS 26: no paint here, so the sidebar shows its Liquid Glass.
-        .flatColumnBackgroundBeforeTahoe()
+        // The sidebar's own shade (ShelfTheme.side), flat on every system.
+        .sidebarShade()
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(
             min: ShelfLayout.sidebarWidth.min,
@@ -626,28 +647,13 @@ struct ContentView: View {
         )
     }
 
-    private func ensureCatalogSelectionIfNeeded() {
-        guard usesProjectListColumn else { return }
-        guard listSelection == nil, let first = allProjects.first else { return }
-        listSelection = .project(first.id)
-    }
-
-    private var usesProjectListColumn: Bool {
-        switch sidebarSelection?.builtinItem {
-        case .settings:
-            return false
-        default:
-            return true
-        }
-    }
-
     @ViewBuilder
     private var catalogPrimaryColumn: some View {
         ProjectListView(
             listSelection: $listSelection,
             searchText: $searchText,
             sidebarSelection: $sidebarSelection,
-            needsTrafficLightInset: !isSidebarVisible,
+            needsInspectorToggleRoom: !showsTrailingColumn,
             onQuickCapture: {
                 presentSheetAfterEndingTextEditing {
                     quickCaptureRequest = QuickCaptureRequest(url: "")
@@ -678,9 +684,9 @@ struct ContentView: View {
         (try? modelContext.fetch(FetchDescriptor<CatalogFolder>())) ?? allFolders
     }
 
-    private func repairSchemelessLinks() {
+    private func repairSchemelessLinks(_ projects: [ToolProject]) {
         var changed = false
-        for project in freshProjects() {
+        for project in projects {
             let github = WebLink.normalized(project.githubURL)
             let website = WebLink.normalized(project.websiteURL)
             if github != project.githubURL { project.githubURL = github; changed = true }
@@ -714,9 +720,8 @@ struct ContentView: View {
         storedCategoryMergeVersion = Self.categoryMergeVersion
     }
 
-    private func reclassifyProjectsIfNeeded() {
+    private func reclassifyProjectsIfNeeded(_ projects: [ToolProject]) {
         let force = storedClassifierVersion < Self.classifierVersion
-        let projects = freshProjects()
         if force {
             CatalogBackupService.writeSnapshot(projects, folders: freshFolders())
         }
@@ -820,11 +825,13 @@ private struct ContentViewNotificationHandlers: ViewModifier {
                 onToggleInspector()
             }
             .onReceive(NotificationCenter.default.publisher(for: .quickCapture)) { _ in
+                guard !ShelfWindowChrome.hasOpenSheet else { return }
                 presentSheetAfterEndingTextEditing {
                     quickCaptureRequest = QuickCaptureRequest(url: "")
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .openCommandPalette)) { _ in
+                guard !ShelfWindowChrome.hasOpenSheet else { return }
                 presentSheetAfterEndingTextEditing { showingCommandPalette = true }
             }
             .onReceive(NotificationCenter.default.publisher(for: AppRefreshBus.notificationName)) { notification in

@@ -36,8 +36,15 @@ enum CatalogImportService {
         let added: Int
         let updated: Int
         let skipped: Int
-        /// The catalog could not be saved: nothing was added or changed.
+        /// The catalog could not be saved: nothing was added or changed
+        /// (restore: nothing after `added`, which was already saved).
         var saveFailed = false
+        /// The safety backup could not be written, so nothing was changed.
+        var backupFailed = false
+        /// Restore only: her repos put back under My Repos, and their fits
+        /// (second look 2: a backup of an empty shelf holds only these).
+        var myRepos = 0
+        var myRepoFits = 0
     }
 
     // MARK: - Picking a file
@@ -63,7 +70,7 @@ enum CatalogImportService {
             let rows = try CatalogExportService.decode(data)
             guard !rows.isEmpty else {
                 presentAlert(title: "Nothing to Import",
-                             message: "\(url.lastPathComponent) is a valid reshelf catalog file, but it contains no projects.")
+                             message: "\(url.lastPathComponent) is a valid reshelf catalog file, but it contains no repos.")
                 return nil
             }
             let folders = (try? CatalogExportService.decodeFolders(data)) ?? []
@@ -118,8 +125,12 @@ enum CatalogImportService {
     static func apply(_ plan: Plan, updatingExisting: Bool, into context: ModelContext,
                       backupReason: String? = nil) -> Result {
         let before = (try? context.fetch(FetchDescriptor<ToolProject>())) ?? []
-        CatalogBackupService.writeSnapshot(before, folders: CatalogFolderService.folders(in: context),
-                                           reason: backupReason ?? "Before importing \(plan.sourceURL.lastPathComponent)")
+        // The backup is the undo: without it, change nothing.
+        guard CatalogBackupService.writeSnapshot(
+            before, folders: CatalogFolderService.folders(in: context),
+            reason: backupReason ?? "Before importing \(plan.sourceURL.lastPathComponent)") else {
+            return Result(added: 0, updated: 0, skipped: 0, saveFailed: true, backupFailed: true)
+        }
 
         // Folders first, so the projects inserted below can be remapped onto
         // local folders that are guaranteed to exist.
@@ -228,7 +239,8 @@ enum CatalogImportService {
             }
             if !CatalogSave.save(context, "the restore") {
                 context.rollback()
-                return Result(added: 0, updated: 0, skipped: 0, saveFailed: true)
+                // The added repos were saved above and stay.
+                return Result(added: result.added, updated: 0, skipped: 0, saveFailed: true)
             }
         }
         return Result(added: result.added, updated: updated,

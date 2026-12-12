@@ -156,16 +156,6 @@ final class IntelligenceDatabase {
         }
     }
 
-    func fetchRepository(forJobID jobID: String) throws -> RepositoryRecord? {
-        try read { db in
-            guard let job = try IngestionJobRecord.fetchOne(db, key: jobID),
-                  let repositoryID = job.repositoryID else {
-                return nil
-            }
-            return try RepositoryRecord.fetchOne(db, key: repositoryID)
-        }
-    }
-
     func isIngestionJobCancelled(id: String) throws -> Bool {
         try read { db in
             let job = try IngestionJobRecord.fetchOne(db, key: id)

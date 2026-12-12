@@ -15,7 +15,7 @@ account**: your catalog, backups and clones all live on your Mac under
   cloud AI providers and no keys to store.
 - **Network.** reshelf talks to GitHub (the API, `git clone` / `fetch` /
   `ls-remote`, owner avatars as icons) and fetches its Sparkle update feed. The
-  README's "Privacy and network" section lists each case.
+  README's "Privacy" section lists each case.
 - **Commands.** The only program reshelf runs is `git` (clone, pull,
   `ls-remote`). It never runs anything inside a cloned repo.
 

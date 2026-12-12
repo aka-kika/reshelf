@@ -257,14 +257,14 @@ enum BulkURLImport {
         let name = info.fullName?.components(separatedBy: "/").last ?? url
         let project = ToolProject(
             name: name,
-            shortDescription: info.description ?? "",
-            longDescription: info.description ?? "",
+            shortDescription: info.cleanDescription ?? "",
+            longDescription: info.cleanDescription ?? "",
             githubURL: WebLink.normalized(url),
             websiteURL: WebLink.normalized(info.homepage ?? ""),
             category: CategoryClassifier.classify(
                 language: info.language,
                 topics: info.topics,
-                description: info.description,
+                description: info.cleanDescription,
                 name: name
             ),
             status: .collector,

@@ -9,6 +9,29 @@
 #     --apple-id "<your-apple-id>" --team-id "<TEAMID>" --password "<app-specific-password>"
 #
 # Then:  bash scripts/release.sh
+#
+# Release checklist (every step, in order):
+#   1. Public build (the default): bash scripts/release.sh. It ends with
+#      scripts/check-public.sh on the DMG and the ZIP; upload nothing it refuses.
+#   2. Before any gh release upload: bash scripts/check-public.sh <each file>.
+#   3. Before pushing a branch to the public repo: no commit on it may name
+#      the private overlay's site. HARD STEP: the polish-2026-11-29 branch has
+#      such commits (before the overlay existed); squash or rebuild it so its
+#      history holds none (git log -p | grep -i for the site name must be
+#      empty), then push.
+#   4. The CHANGELOG section of the version is read by users (appcast.sh puts
+#      it in the update window): plain notes for users, no work notes.
+#   5. After the GitHub release and appcast.sh: bump the Homebrew cask in the
+#      tap (aka-kika/homebrew-tap, Casks/reshelf.rb): version and the sha256 of
+#      the public DMG (shasum -a 256), then brew audit --cask --online
+#      aka-kika/tap/reshelf and one install on a test Mac, never Kika's.
+#   Kika's own Mac: bash scripts/release.sh --private copies the git-ignored
+#   Private/ overlay into the app before signing; its files are named
+#   -private and are never uploaded or published.
+#   Launch day of the extra credit link's site (on Kika's word only): add it
+#   to `baseLinks` in OpenSourceShelf/Views/SettingsView.swift (icon into
+#   Resources/SocialIcons), then drop it from Private/. One change; the gate
+#   (check-public.sh) stays as it is, since it looks for the overlay files only.
 set -euo pipefail
 
 SCHEME="OpenSource Shelf"
@@ -31,10 +54,31 @@ if [ -z "$IDENTITY" ]; then
 fi
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PROJECT_DIR/OpenSourceShelf/Info.plist")"
-DMG="$DIST/$APP_NAME-$VERSION.dmg"
+# Public by default. A build for Kika's own Mac is `release.sh --private`:
+# the Private/ overlay goes into the app and the files are named -private.
+# Only an explicit argument makes a private build: a leftover environment
+# variable must never flip a public release (review mcode 4).
+if [ -n "${RESHELF_PRIVATE_BUILD:-}" ]; then
+  echo "✗ RESHELF_PRIVATE_BUILD is set in the environment. Unset it; a private build is" >&2
+  echo "  bash scripts/release.sh --private" >&2
+  exit 1
+fi
+# No private name in a tracked file; stops when the names list is missing.
+bash "$PROJECT_DIR/scripts/check-public-names.sh" || { echo "✗ release stopped: the names check failed" >&2; exit 1; }
+PRIVATE=0
+[ "${1:-}" = "--private" ] && PRIVATE=1
+if [ "$PRIVATE" = "1" ]; then
+  SUFFIX="-private"
+  for f in extra-credit-link.json extra-credit-icon.pdf; do
+    [ -f "$PROJECT_DIR/Private/$f" ] || { echo "✗ Private build: Private/$f is missing" >&2; exit 1; }
+  done
+else
+  SUFFIX=""
+fi
+DMG="$DIST/$APP_NAME-$VERSION$SUFFIX.dmg"
 
 echo "▶︎ Identity: $IDENTITY"
-echo "▶︎ Version:  $VERSION"
+echo "▶︎ Version:  $VERSION$SUFFIX"
 rm -rf "$DIST"; mkdir -p "$DIST"
 
 echo "▶︎ Building universal Release (arm64 + x86_64)…"
@@ -42,6 +86,11 @@ xcodebuild -project "$PROJECT_DIR/OpenSourceShelf.xcodeproj" -scheme "$SCHEME" \
   -configuration Release -derivedDataPath "$DERIVED" \
   ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
   clean build >/dev/null
+
+if [ "$PRIVATE" = "1" ]; then
+  echo "▶︎ Private build: adding the Private/ overlay before signing…"
+  cp "$PROJECT_DIR/Private/extra-credit-link.json" "$PROJECT_DIR/Private/extra-credit-icon.pdf" "$APP/Contents/Resources/"
+fi
 
 echo "▶︎ Signing app inside-out (Sparkle nests a framework, XPC services and helpers)…"
 # Sparkle embeds Sparkle.framework containing Installer.xpc, Downloader.xpc,
@@ -71,7 +120,7 @@ echo "  $(codesign -dvv "$APP" 2>&1 | grep -E 'TeamIdentifier|Runtime' | tr '\n'
 # succeed without a network round-trip, and stapling an .app requires notarizing
 # something that contains it — hence a ZIP submission of its own, separate from
 # the DMG's below.
-ZIP="$DIST/$APP_NAME-$VERSION.zip"
+ZIP="$DIST/$APP_NAME-$VERSION$SUFFIX.zip"
 echo "▶︎ Notarizing the app (pass 1 of 2, via ZIP)…"
 ditto -c -k --keepParent "$APP" "$ZIP"
 xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
@@ -109,3 +158,12 @@ echo ""
 echo "✅ Done:"
 echo "   DMG (humans):  $DMG"
 echo "   ZIP (Sparkle): $ZIP"
+
+if [ "$PRIVATE" = "1" ]; then
+  echo ""
+  echo "PRIVATE BUILD: for Kika's Mac only. Do not upload these files anywhere."
+else
+  echo "▶︎ Checking the public files…"
+  bash "$PROJECT_DIR/scripts/check-public.sh" "$DMG"
+  bash "$PROJECT_DIR/scripts/check-public.sh" "$ZIP"
+fi

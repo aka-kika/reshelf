@@ -70,13 +70,24 @@ expect("NOASSERTION", "Unclear license", .noLicense)
 expect("Other", "Unclear license", .noLicense)
 
 // Unknown text: the "read the LICENSE file" card, never a substring guess.
-for raw in ["Elastic-2.0", "SSPL-1.0", "Permitted use only", "Commercial", "CC-BY-NC-4.0",
-            "CC-BY-SA-4.0", "Disclaimer", "Proprietary"] {
+for raw in ["Permitted use only", "Commercial", "Disclaimer", "Artistic-2.0", "MIT AND GPL-3.0"] {
     expect(raw, "Unrecognized license", .unknown)
 }
-let u = LicenseInfo.lookup("Elastic-2.0")!
+// Licenses that limit use (review L2, L5): never offered for reuse.
+for raw in ["Elastic-2.0", "SSPL-1.0", "CC-BY-NC-4.0", "Proprietary", "MIT with Commons Clause",
+            "BSL 1.1", "PolyForm-Noncommercial-1.0.0"] where LicenseInfo.lookup(raw)?.strictness != .restricted {
+    print("FAIL: \(raw) should limit use: \(LicenseInfo.lookup(raw)?.strictness as Any)"); failures += 1
+}
+expect("CC-BY-SA-4.0", "CC-BY-SA", .weakCopyleft)
+expect("BSL-1.0", "Boost (BSL-1.0)", .permissive)
+let u = LicenseInfo.lookup("Artistic-2.0")!
 if u.takeaway != "Unrecognized license: read the LICENSE file." || !u.strictness.requiresCaution {
     print("FAIL: unrecognized card text/caution"); failures += 1
+}
+// A license reshelf does not know is never "the author can add a license" (review L1).
+if LicenseGroup.cloneLine(for: "Artistic-2.0").contains("author can add") ||
+    !LicenseGroup.cloneLine(for: "").contains("author can add") {
+    print("FAIL: unknown and missing licenses need their own wording"); failures += 1
 }
 if LicenseInfo.lookup("Elastic-2.0")?.strictness == .noLicense {
     print("FAIL: unrecognized must not count as no clear license"); failures += 1
@@ -86,7 +97,7 @@ for raw in ["EUPL-1.2", "GNU Affero General Public License v3.0"] where !(Licens
     print("FAIL: no caution for \(raw)"); failures += 1
 }
 
-if failures == 0 { print("LicenseLookup: all passed") } else { print("LicenseLookup: \(failures) failed"); exit(1) }
+// (The summary and exit come last, so no later check is skipped: mcode cleanup 11.)
 // Every license value in Kika's catalog on 2026-10-20 (read-only count):
 // none may fall into "Unrecognized" and grow a new caution banner.
 for raw in ["MIT", "Apache-2.0", "NOASSERTION", "", "GPL-3.0", "AGPL-3.0", "BSD-3-Clause", "MPL-2.0",
@@ -99,3 +110,40 @@ for raw in ["MIT", "Apache-2.0", "NOASSERTION", "", "GPL-3.0", "AGPL-3.0", "BSD-
     }
 }
 
+
+// Kika's three groups (29 Nov), the same as the skill's license_group.
+for (raw, want) in [("MIT", LicenseGroup.permissive), ("Apache-2.0", .permissive), ("BSD-3-Clause", .permissive),
+                    ("CC0-1.0", .permissive), ("GPL-3.0", .shareAlike), ("AGPL-3.0", .shareAlike),
+                    ("LGPL-3.0", .shareAlike), ("MPL-2.0", .shareAlike), ("BUSL-1.1", .limitedUse),
+                    ("", .noClearLicense), ("none", .noClearLicense), ("NOASSERTION", .noClearLicense),
+                    ("other", .noClearLicense), ("Custom-Thing-1.0", .noClearLicense)] {
+    if LicenseGroup.of(raw) == want {
+        print("PASS: group of \"\(raw)\" is \(want.title)")
+    } else {
+        print("FAIL: group of \"\(raw)\" is \(LicenseGroup.of(raw).title), want \(want.title)"); failures += 1
+    }
+}
+if LicenseGroup.of("MIT").confirmsClone || !LicenseGroup.of("GPL-3.0").confirmsClone || !LicenseGroup.of("").confirmsClone {
+    print("FAIL: only share-alike and no clear license ask before a clone"); failures += 1
+} else { print("PASS: only share-alike and no clear license ask before a clone") }
+if !LicenseGroup.cloneLine(for: "").hasPrefix("No license: Read only.") {
+    print("FAIL: clone line: \(LicenseGroup.cloneLine(for: ""))"); failures += 1
+} else { print("PASS: clone line names the license and the rule") }
+// The right-click menu's clone line: short lines, same words (Kika, 12 Dec).
+for raw in ["MIT", "Apache-2.0", "GPL-3.0", "BUSL-1.1", "", "NOASSERTION", "Custom-Thing-1.0"] {
+    let menu = LicenseGroup.cloneMenuLines(for: raw)
+    let lines = menu.split(separator: "\n").map(String.init)
+    let sameWords = lines.joined(separator: " ") == LicenseGroup.cloneLine(for: raw)
+    let longest = lines.map(\.count).max() ?? 0
+    if sameWords && longest <= 26 && lines.count >= 2 {
+        print("PASS: menu lines for \"\(raw)\" (\(lines.count) lines, longest \(longest))")
+    } else {
+        print("FAIL: menu lines for \"\(raw)\": \(lines)"); failures += 1
+    }
+}
+let mitLines = LicenseGroup.cloneMenuLines(for: "MIT").split(separator: "\n").map(String.init)
+if mitLines.first == "MIT: permissive." && mitLines.count == 5 {
+    print("PASS: MIT reads \(mitLines)")
+} else { print("FAIL: MIT reads \(mitLines)"); failures += 1 }
+if failures == 0 { print("LicenseLookup: all passed") } else { print("LicenseLookup: \(failures) failed") }
+exit(failures == 0 ? 0 : 1)

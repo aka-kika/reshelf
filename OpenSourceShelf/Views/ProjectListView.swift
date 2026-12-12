@@ -6,9 +6,17 @@ struct ProjectListView: View {
     @Binding var listSelection: CatalogListSelection?
     @Binding var searchText: String
     @Binding var sidebarSelection: ShelfSelection?
-    /// With the sidebar collapsed, this column is at the window's top-left where
-    /// the traffic lights sit — inset the header so they don't cover the buttons.
-    var needsTrafficLightInset: Bool = false
+    /// The column's left edge in the window, followed through the sidebar's
+    /// slide, so the title clears the traffic lights when the sidebar is
+    /// closed. Clamped to the room the window's
+    /// buttons need (0...116): state changes only while the title moves, not
+    /// on every pixel of a sidebar drag (review P1). Starts as with the
+    /// sidebar open, the usual case, so the title does not jump at launch.
+    @State private var columnMinX: CGFloat = ShelfLayout.trafficLightHeaderInset
+    /// A row to scroll to once the (possibly new) list is on screen (review W1).
+    @State private var pendingRevealID: UUID?
+    /// The inspector is hidden, so its window button sits over this row's end.
+    var needsInspectorToggleRoom: Bool = false
     var onQuickCapture: () -> Void
 
     @Environment(\.modelContext) private var modelContext
@@ -121,17 +129,20 @@ struct ProjectListView: View {
             : visibleProjects.filter { batchSelection.contains($0.id) }
         VStack(spacing: 0) {
             AlignedSplitColumnHeader(
-                leadingInset: needsTrafficLightInset ? ShelfLayout.trafficLightHeaderInset : 0
+                // From where the column really is on screen, every frame of the
+                // sidebar's slide: the title moves with the column and stops
+                // beside the window's buttons (it jumped there in one step,
+                // Kika, 29 Nov: "side bar closing bit glitchy").
+                leadingInset: max(0, ShelfLayout.trafficLightHeaderInset - columnMinX),
+                trailingInset: needsInspectorToggleRoom ? ShelfLayout.inspectorToggleRoom : 0
             ) {
                 HStack(spacing: 8) {
-                    HeaderChromeButton(systemImage: "sidebar.left", help: "Toggle Sidebar") {
-                        NotificationCenter.default.post(name: .toggleSidebarColumn, object: nil)
-                    }
                     if let fits {
                         // One of her repos: name, and how many fits from when.
                         VStack(alignment: .leading, spacing: 0) {
                             Text(fits.repo.displayName)
                                 .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(ShelfTheme.text)
                                 .lineLimit(1)
                             Text(fits.subtitle)
                                 .font(.system(size: 10))
@@ -142,6 +153,9 @@ struct ProjectListView: View {
                     } else {
                         Text(listTitle)
                             .font(.system(size: 15, weight: .semibold))
+                            // The ink at the text level, not full white
+                            // (Kika, 29 Nov: "the titles here make more dimmed").
+                            .foregroundStyle(ShelfTheme.text)
                     }
                     Spacer()
                     // The same Language and Sort buttons on every list; fits add Best Fit.
@@ -155,9 +169,6 @@ struct ProjectListView: View {
                     }
                     HeaderChromeButton(systemImage: "magnifyingglass", help: "Search (⌘K)") {
                         NotificationCenter.default.post(name: .openCommandPalette, object: nil)
-                    }
-                    HeaderChromeButton(systemImage: "sidebar.right", help: "Toggle Inspector (⌘I)") {
-                        NotificationCenter.default.post(name: .toggleInspectorColumn, object: nil)
                     }
                     if !searchText.isEmpty {
                         HStack(spacing: 4) {
@@ -262,26 +273,33 @@ struct ProjectListView: View {
                                 MadeRoomRow(repoID: fits.repo.id, projects: fits.madeRoom, limit: fits.limit)
                             }
                         }
-                        // A jump from outside the list (e.g. capturing a repo that's
-                        // already shelved). Deferred a tick: the sidebar/search reset
-                        // that precedes it has to rebuild the rows first.
-                        .onReceive(NotificationCenter.default.publisher(for: .revealProjectInList)) { note in
-                            guard let id = note.object as? UUID else { return }
-                            DispatchQueue.main.async {
-                                withAnimation(.easeInOut(duration: 0.25)) {
-                                    proxy.scrollTo(id, anchor: .center)
-                                }
+                        .quietScrollBars()
+                        // A jump from outside the list (a repo picked in Search,
+                        // a capture that is already shelved): scrolled once this
+                        // list is on screen, also when the jump rebuilt it.
+                        .task(id: pendingRevealID) {
+                            guard let id = pendingRevealID else { return }
+                            try? await Task.sleep(nanoseconds: 60_000_000)
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                proxy.scrollTo(id, anchor: .center)
                             }
+                            pendingRevealID = nil
                         }
                     }
+                    // Each list opens at its top with fresh rows: a new sidebar
+                    // section, a search, a Language filter (review W2). One
+                    // scroll view used to keep its offset, so a short list
+                    // opened deep inside the last long one (the blank, slow
+                    // page, Kika 21 Nov).
+                    .id("\(String(describing: sidebarSelection))|\(debouncedSearchText)|\(filter.title)")
                 }
             }
 
-            Divider()
+            ColumnHairline(inset: 16)
             HStack {
                 Text(filter.isActive
                      ? "\(visibleProjects.count) of \(unfiltered.count) · \(filter.title)"
-                     : fits?.footer ?? "\(visibleProjects.count) project\(visibleProjects.count == 1 ? "" : "s")")
+                     : fits?.footer ?? "\(visibleProjects.count.formatted()) repo\(visibleProjects.count == 1 ? "" : "s")")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -302,9 +320,11 @@ struct ProjectListView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .frame(height: ShelfLayout.columnFootHeight)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(ShelfTheme.paper)
+        .modifier(ListPlacement(columnMinX: $columnMinX, pendingRevealID: $pendingRevealID,
+                                listSelection: $listSelection, firstVisibleID: visibleProjects.first?.id))
         .onAppear {
             IconFetcher.fetchAll(for: allProjects, in: modelContext)
         }
@@ -382,10 +402,10 @@ struct ProjectListView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { targets in
-            Text("\(targets.count) cloned folders move to the Trash — recoverable from there. The projects stay in your catalog and can be cloned again anytime.")
+            Text("\(targets.count) cloned folders move to the Trash — recoverable from there. The repos stay in your catalog and can be cloned again anytime.")
         }
         .confirmationDialog(
-            "Remove \(pendingBatchDelete?.count ?? 0) projects from the catalog?",
+            "Remove \(pendingBatchDelete?.count ?? 0) repos from the catalog?",
             isPresented: Binding(
                 get: { pendingBatchDelete != nil },
                 set: { if !$0 { pendingBatchDelete = nil } }
@@ -394,7 +414,7 @@ struct ProjectListView: View {
         ) { targets in
             Button("Remove \(targets.count) from Catalog", role: .destructive) {
                 if deleteProjects(targets) {
-                    statusNotice = "Removed \(targets.count) projects from the catalog. A backup was saved."
+                    statusNotice = "Removed \(targets.count) repos from the catalog. A backup was saved."
                     clearBatchSelection()
                 }
             }
@@ -416,10 +436,10 @@ struct ProjectListView: View {
             }
             Button("Cancel", role: .cancel) { newFolderTargets = nil }
         } message: {
-            Text("Group projects by what you got them for — a folder is a label, not a place on disk.")
+            Text("Group repos by what you got them for — a folder is a label, not a place on disk.")
         }
         .confirmationDialog(
-            "Remove \(pendingDeleteProject?.name ?? "this project")?",
+            "Remove \(pendingDeleteProject?.name ?? "this repo")?",
             isPresented: Binding(
                 get: { pendingDeleteProject != nil },
                 set: { if !$0 { pendingDeleteProject = nil } }
@@ -464,7 +484,7 @@ struct ProjectListView: View {
             Text("\(count) duplicate entr\(count == 1 ? "y" : "ies") will be removed, keeping the best-filled copy of each repo. A backup is saved first, and cloned files are left untouched.")
         }
         .confirmationDialog(
-            "Move \(pendingUnlicensedMove?.count ?? 0) repos without a clear license to Yard Sale?",
+            "Move \(pendingUnlicensedMove?.count ?? 0) repos without a license to Yard Sale?",
             isPresented: Binding(
                 get: { pendingUnlicensedMove != nil },
                 set: { if !$0 { pendingUnlicensedMove = nil } }
@@ -510,7 +530,11 @@ struct ProjectListView: View {
             clicked: project.id,
             command: modifiers.contains(.command),
             shift: modifiers.contains(.shift),
-            orderedIDs: filteredProjects.map(\.id))
+            // Only a Shift-click reads the order: a plain click no longer
+            // filters and sorts the whole list a second time (review C, M9).
+            orderedIDs: CatalogBatchClick.needsOrder(command: modifiers.contains(.command),
+                                                     shift: modifiers.contains(.shift))
+                ? filteredProjects.map(\.id) : [])
         batchSelection = state.batch
         batchAnchor = state.anchor
         if let id = state.selected {
@@ -559,7 +583,7 @@ struct ProjectListView: View {
         }
     }
 
-    /// The menu's top row, like Kartina's (round 3, Kika's pick A): the three
+    /// The menu's top row (round 3, Kika's pick A): the three
     /// shelves in their sidebar colors, the current one lit, then the UI mark.
     /// For a batch, a shelf is lit when every repo is on it.
     @ViewBuilder
@@ -631,7 +655,23 @@ struct ProjectListView: View {
             } else if cloningProjectIDs.contains(project.id) {
                 Button("Cloning") {}.disabled(true)
             } else {
-                Button("Clone Repository") { cloneProject(project) }
+                // The license and its rule beside the clone, as in the
+                // inspector (review L6): a menu item's second line, broken
+                // into short lines so the menu stays narrow. Before macOS 27
+                // a menu item drops the end of a long second line (seen on
+                // macOS 26), so there the lines are grey items of their own.
+                if #available(macOS 27, *) {
+                    Button { cloneProject(project) } label: {
+                        Text("Clone Repo")
+                        Text(LicenseGroup.cloneMenuLines(for: project.license))
+                    }
+                } else {
+                    Button("Clone Repo") { cloneProject(project) }
+                    ForEach(Array(LicenseGroup.cloneMenuLines(for: project.license)
+                        .split(separator: "\n").enumerated()), id: \.offset) { line in
+                        Button(String(line.element)) {}.disabled(true)
+                    }
+                }
             }
         }
 
@@ -719,21 +759,35 @@ struct ProjectListView: View {
 
     private func assign(_ projects: [ToolProject], to folder: CatalogFolder?) {
         CatalogFolderService.assign(projects, to: folder, in: modelContext)
-        let what = projects.count == 1 ? projects[0].name : "\(projects.count) projects"
+        let what = projects.count == 1 ? projects[0].name : "\(projects.count) repos"
         statusNotice = folder == nil
             ? "Removed \(what) from its folder."
             : "Added \(what) to \(folder!.name)."
     }
 
-    private func setShelf(_ shelf: ProjectStatus, for project: ToolProject) {
+    @discardableResult
+    private func setShelf(_ shelf: ProjectStatus, for project: ToolProject) -> Bool {
         project.status = shelf
-        CatalogSave.save(modelContext)
+        return saveOrRollBack()
+    }
+
+    /// Saves, or puts the catalog back as it is on disk when the save fails
+    /// (CatalogSave has said so), so the list never shows a change that a
+    /// relaunch would undo and no "Moved" or "Removed" line follows (review A22).
+    private func saveOrRollBack() -> Bool {
+        guard CatalogSave.save(modelContext) else {
+            modelContext.rollback()
+            statusNotice = nil
+            return false
+        }
+        return true
     }
 
     /// ⌘T / ⌘Y / ⌘⇧G — move the batch rows the list shows, otherwise the
     /// repo the inspector is showing.
     private func moveSelectedToShelf(_ rawStatus: String?) {
-        guard let rawStatus, let shelf = ProjectStatus(rawValue: rawStatus) else { return }
+        guard let rawStatus, let shelf = ProjectStatus(rawValue: rawStatus),
+              !ShelfWindowChrome.hasOpenSheet, ShelfWindowChrome.catalogIsKey else { return }
         let visible = filteredProjects
         let targets = CatalogBatchClick.shelfMoveTargets(batch: batchSelection,
                                                          selected: listSelection?.projectID,
@@ -755,7 +809,7 @@ struct ProjectListView: View {
                 return
             }
             for project in moving { project.status = shelf }
-            CatalogSave.save(modelContext)
+            guard saveOrRollBack() else { return }
             statusNotice = "Moved \(moving.count) \(noun) to \(shelf.displayName). A backup was saved."
             clearBatchSelection()
             return
@@ -763,15 +817,17 @@ struct ProjectListView: View {
         guard let id = targets.first,
               let project = allProjects.first(where: { $0.id == id }) else { return }
         guard project.status != shelf else { return }
-        setShelf(shelf, for: project)
+        guard setShelf(shelf, for: project) else { return }
         statusNotice = "Moved \(project.name) to \(shelf.displayName)."
     }
 
     private func cloneProject(_ project: ToolProject) {
+        guard CloneLicenseConfirm.allows(name: project.name, license: project.license) else { return }
         // The row can be deleted while git runs. Reading it after the await
         // is a fatal SwiftData error, so the status line keeps these copies.
         let id = project.id
         let name = project.name
+        let licenseLine = LicenseGroup.cloneLine(for: project.license)
         cloningProjectIDs.insert(id)
         statusNotice = "Cloning \(name)…"
         Task {
@@ -779,12 +835,12 @@ struct ProjectListView: View {
                 let dest = try await CatalogCloneService.clone(project)
                 await MainActor.run {
                     cloningProjectIDs.remove(id)
-                    statusNotice = "Cloned \(name) to \(dest.path)."
+                    statusNotice = "Cloned \(name) to \(dest.path). \(licenseLine)"
                 }
             } catch {
                 await MainActor.run {
                     cloningProjectIDs.remove(id)
-                    statusNotice = "Clone failed: \(error.localizedDescription)"
+                    statusNotice = "Clone failed: \(error.localizedDescription) \(licenseLine)"
                 }
             }
         }
@@ -809,7 +865,7 @@ struct ProjectListView: View {
         guard !isCheckingCloneUpdates else { return }
         let cloned = allProjects.filter { CatalogCloneService.isCloned($0) }
         guard !cloned.isEmpty else {
-            statusNotice = "No cloned repositories to check."
+            statusNotice = "No cloned repos to check."
             return
         }
         isCheckingCloneUpdates = true
@@ -1057,7 +1113,7 @@ struct ProjectListView: View {
                 removed += 1
             }
         }
-        CatalogSave.save(modelContext)
+        guard saveOrRollBack() else { return }
         statusNotice = "Removed \(removed) duplicate\(removed == 1 ? "" : "s"). A backup was saved."
     }
 
@@ -1104,7 +1160,7 @@ struct ProjectListView: View {
             return
         }
         for project in targets { project.status = .yardSale }
-        CatalogSave.save(modelContext)
+        guard saveOrRollBack() else { return }
         AppRefreshBus.emit(.catalogStateUpdated)
         statusNotice = "Moved \(targets.count) repo\(targets.count == 1 ? "" : "s") GitHub can't find to Yard Sale. A backup was saved."
     }
@@ -1126,9 +1182,9 @@ struct ProjectListView: View {
     // MARK: - Yard Sale for repos without a clear license
 
     private func requestYardSaleUnlicensed() {
-        let targets = allProjects.filter { $0.status != .yardSale && $0.hasNoClearLicense }
+        let targets = allProjects.filter { $0.status != .yardSale && $0.hasMissingLicense }
         if targets.isEmpty {
-            statusNotice = "Every repo outside Yard Sale has a clear license."
+            statusNotice = "Every repo outside Yard Sale has a license."
         } else {
             pendingUnlicensedMove = targets
         }
@@ -1141,9 +1197,9 @@ struct ProjectListView: View {
             return
         }
         for project in targets { project.status = .yardSale }
-        CatalogSave.save(modelContext)
+        guard saveOrRollBack() else { return }
         AppRefreshBus.emit(.catalogStateUpdated)
-        statusNotice = "Moved \(targets.count) repos without a clear license to Yard Sale. A backup was saved."
+        statusNotice = "Moved \(targets.count) repos without a license to Yard Sale. A backup was saved."
     }
 
     // MARK: - Context-menu action helpers
@@ -1172,7 +1228,7 @@ struct ProjectListView: View {
             if listSelection?.projectID == project.id { listSelection = nil }
             modelContext.delete(project)
         }
-        CatalogSave.save(modelContext)
+        guard saveOrRollBack() else { return false }
         rememberEmptiedShelf(previousCount: previousCount)
         AppRefreshBus.emit(.catalogStateUpdated)
         return true
@@ -1237,16 +1293,13 @@ struct ProjectListView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+            SortMenuLabel()
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Sort: \(current.displayName)")
+        .accessibilityLabel("Sort: \(current.displayName)")
         .titlebarClickable()
     }
 
@@ -1265,7 +1318,7 @@ struct ProjectListView: View {
                 .first { SidebarTagRanking.key(for: $0) == tag } ?? tag
             return "#\(shown.lowercased())"
         }
-        return "All Projects"
+        return "All Repos"
     }
 
     private func applySidebarFilter(_ projects: [ToolProject]) -> [ToolProject] {
@@ -1315,7 +1368,7 @@ struct ProjectListView: View {
         let trimmedSearch = searchText.trimmingCharacters(in: .whitespaces)
         if !trimmedSearch.isEmpty { return "No search results" }
         if let item = sidebarSelection?.builtinItem, item.isCatalogFilter {
-            return "No projects in \(item.title)"
+            return "No repos in \(item.title)"
         }
         if sidebarSelection?.folderID != nil {
             return "This folder is empty"
@@ -1329,10 +1382,10 @@ struct ProjectListView: View {
             return "Nothing matched \"\(trimmedSearch)\". Try a different name, tag, or paste a GitHub URL."
         }
         if sidebarSelection?.builtinItem?.isCatalogFilter == true {
-            return "No projects match this filter yet. Capture more repos, or pick another sidebar filter."
+            return "No repos match this filter yet. Capture more repos, or pick another sidebar filter."
         }
         if sidebarSelection?.folderID != nil {
-            return "Nothing is in this folder yet. Right-click a project and pick Folder."
+            return "Nothing is in this folder yet. Right-click a repo and pick Folder."
         }
         return "Capture a GitHub repo to start building your personal open-source shelf."
     }
@@ -1416,12 +1469,12 @@ struct ProjectRowView: View, Equatable {
                     }
                     if isNewFit {
                         Circle()
-                            .fill(Color.accentColor.opacity(0.7))
+                            .fill(ShelfTheme.accent.opacity(0.7))
                             .frame(width: 6, height: 6)
                             .help("New since the run before")
                     }
                 }
-                Text(project.shortDescription)
+                Text(GitHubText.clean(project.shortDescription))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -1452,7 +1505,7 @@ struct ProjectRowView: View, Equatable {
         .padding(.vertical, 4)
         .padding(.horizontal, 16)
         .contentShape(Rectangle())
-        .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
+        .background(isSelected ? ShelfTheme.selection : Color.clear)
         .onTapGesture {
             // SwiftUI's tap gesture doesn't carry modifiers on macOS; read them
             // from the event that is still current when the handler runs.
@@ -1481,7 +1534,7 @@ struct ProjectRowView: View, Equatable {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-                .help("No clear license: study only, don't copy its code")
+                .help("No clear license. \(LicenseGroup.noClearLicense.rule)")
         } else {
             Color.clear.frame(height: 1)
         }
@@ -1499,7 +1552,7 @@ struct ProjectRowView: View, Equatable {
         }
     }
 
-    /// Top Shelf = star, Yard Sale = tag; The Collector (the default) shows nothing.
+    /// Top Shelf = books, Yard Sale = tag; The Collector (the default) shows nothing.
     /// Same symbols and tints as the sidebar's shelf rows.
     @ViewBuilder
     private var shelfIcon: some View {
@@ -1572,109 +1625,108 @@ private struct CatalogEventHandlers: ViewModifier {
     }
 }
 
-/// How the catalog list is ordered. Persisted via `@AppStorage`.
-enum CatalogSortOrder: String, CaseIterable, Identifiable {
-    /// Fits lists only: the order the run saved, best fit first.
-    case bestFit
-    case recentlyAdded
-    case lastUpdated
-    case name
-    case stars
+/// The Sort button's icon, with its own hover state.
+private struct SortMenuLabel: View {
+    @State private var isHovering = false
 
-    var id: String { rawValue }
-
-    /// The Sort menu everywhere; a fits list adds Best Fit on top.
-    static let catalogChoices: [CatalogSortOrder] = [.recentlyAdded, .lastUpdated, .name, .stars]
-    static let fitsChoices: [CatalogSortOrder] = [.bestFit] + catalogChoices
-
-    var displayName: String {
-        switch self {
-        case .bestFit: "Best Fit"
-        case .recentlyAdded: "Recently Added"
-        case .lastUpdated: "Recently Updated"
-        case .name: "Name (A–Z)"
-        case .stars: "Most Stars"
-        }
+    var body: some View {
+        HeaderMenuIconImage(systemImage: "arrow.up.arrow.down", isHovering: isHovering)
+            .headerIconHover($isHovering)
     }
+}
 
-    var icon: String {
-        switch self {
-        case .bestFit: "line.3.horizontal.decrease"
-        case .recentlyAdded: "clock"
-        case .lastUpdated: "arrow.trianglehead.2.clockwise"
-        case .name: "textformat"
-        case .stars: "star"
-        }
-    }
+/// Where the list sits and what it shows first, kept out of the list's long
+/// view chain: the column's edge for the title (clamped, review P1), a row to
+/// reveal once the list is on screen (review W1), and the first visible row
+/// when nothing is selected (launch, a restore, a deleted row: review O6).
+private struct ListPlacement: ViewModifier {
+    @Binding var columnMinX: CGFloat
+    @Binding var pendingRevealID: UUID?
+    @Binding var listSelection: CatalogListSelection?
+    let firstVisibleID: UUID?
 
-    func sorted(_ projects: [ToolProject]) -> [ToolProject] {
-        // Read each sort key once per project, then sort the plain values.
-        // SwiftData attribute getters are slow, and the star string would
-        // otherwise be re-parsed on every comparison (~20k times at 950 repos).
-        let keys: [SortKey] = projects.map { project in
-            SortKey(
-                project: project,
-                name: project.name,
-                added: project.addedDate,
-                updated: self == .lastUpdated ? project.lastUpdatedDate : nil,
-                stars: self == .stars ? Self.starValue(project.stars) : 0
-            )
-        }
-        let ordered: [SortKey]
-        switch self {
-        case .bestFit:
-            ordered = keys
-        case .recentlyAdded:
-            ordered = keys.sorted { $0.added > $1.added }
-        case .lastUpdated:
-            // Newest upstream activity first. Rows with no date yet (never
-            // captured with it, never refreshed) sink to the bottom rather than
-            // pretending to be ancient, and tie-break by name so the order is stable.
-            ordered = keys.sorted { a, b in
-                switch (a.updated, b.updated) {
-                case let (l?, r?):
-                    return l == r ? a.nameOrderedBefore(b) : l > r
-                case (nil, nil):
-                    return a.nameOrderedBefore(b)
-                case (_?, nil):
-                    return true
-                case (nil, _?):
-                    return false
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) {
+                min(max($0.frame(in: .global).minX, 0), ShelfLayout.trafficLightHeaderInset)
+            } action: { columnMinX = $0 }
+            // SwiftUI measures again only when the column changes size, not
+            // when the split view just moves it: at launch the list is laid
+            // out at x 0 before the sidebar pushes it right, and the title kept
+            // the closed-sidebar inset until the window was resized (coordinator,
+            // 30 Nov; also the full-screen leftover). AppKit reads the real edge.
+            .background(ColumnEdgeReader { columnMinX = $0 })
+            .onReceive(NotificationCenter.default.publisher(for: .revealProjectInList)) { note in
+                pendingRevealID = note.object as? UUID
+            }
+            // Keyed on the empty selection too: deleting or hiding a row that
+            // is not the first leaves the first row the same, and the inspector
+            // stayed empty (review A13).
+            .task(id: SelectionSeed(firstVisibleID: firstVisibleID, isEmpty: listSelection == nil)) {
+                if let id = SelectionSeed.seed(current: listSelection, firstVisibleID: firstVisibleID) {
+                    listSelection = .project(id)
                 }
             }
-        case .name:
-            ordered = keys.sorted { $0.nameOrderedBefore($1) }
-        case .stars:
-            // Ties (and blanks) fall back to name so order stays stable.
-            ordered = keys.sorted { a, b in
-                a.stars == b.stars ? a.nameOrderedBefore(b) : a.stars > b.stars
+    }
+}
+
+/// Reports the list column's left edge in window points, clamped like the
+/// geometry reader, whenever the split view resizes its columns, the window
+/// resizes or changes full screen, or the window updates after an event.
+private struct ColumnEdgeReader: NSViewRepresentable {
+    let report: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> EdgeView { EdgeView(report: report) }
+    func updateNSView(_ view: EdgeView, context: Context) { view.report = report }
+
+    final class EdgeView: NSView {
+        var report: (CGFloat) -> Void
+        private var last: CGFloat = -1
+        private var tokens: [NSObjectProtocol] = []
+
+        init(report: @escaping (CGFloat) -> Void) {
+            self.report = report
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            tokens.forEach(NotificationCenter.default.removeObserver)
+            tokens = []
+            guard let window else { return }
+            let center = NotificationCenter.default
+            let names: [(Notification.Name, AnyObject?)] = [
+                (NSSplitView.didResizeSubviewsNotification, nil),
+                (NSWindow.didResizeNotification, window),
+                (NSWindow.didEnterFullScreenNotification, window),
+                (NSWindow.didExitFullScreenNotification, window),
+                (NSWindow.didUpdateNotification, window),
+            ]
+            for (name, object) in names {
+                tokens.append(center.addObserver(forName: name, object: object, queue: .main) { [weak self] note in
+                    if let split = note.object as? NSSplitView, split.window !== self?.window { return }
+                    MainActor.assumeIsolated { self?.measure() }
+                })
             }
+            DispatchQueue.main.async { [weak self] in self?.measure() }
         }
-        return ordered.map(\.project)
-    }
 
-    private struct SortKey {
-        let project: ToolProject
-        let name: String
-        let added: Date
-        let updated: Date?
-        let stars: Double
-
-        func nameOrderedBefore(_ other: SortKey) -> Bool {
-            name.localizedCaseInsensitiveCompare(other.name) == .orderedAscending
+        override func layout() {
+            super.layout()
+            measure()
         }
-    }
 
-    /// Parse a GitHub-style star string ("18.2k", "1.5M", "342", "1,024") into a
-    /// number for sorting. Blank/unparseable values sort last (-1).
-    static func starValue(_ raw: String) -> Double {
-        var s = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !s.isEmpty else { return -1 }
-        var multiplier = 1.0
-        if s.hasSuffix("k") { multiplier = 1_000; s.removeLast() }
-        else if s.hasSuffix("m") { multiplier = 1_000_000; s.removeLast() }
-        s = s.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces)
-        guard let value = Double(s) else { return -1 }
-        return value * multiplier
+        private func measure() {
+            guard window != nil else { return }
+            let x = min(max(convert(bounds, to: nil).minX, 0), ShelfLayout.trafficLightHeaderInset)
+            guard abs(x - last) > 0.25 else { return }
+            last = x
+            report(x)
+        }
+
+        deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
     }
 }

@@ -144,6 +144,22 @@ await check("800f: clone-folder helpers Settings uses") {
     let empty = base.appendingPathComponent("new-root")
     try fm.createDirectory(at: empty, withIntermediateDirectories: true)
     try expect(CatalogCloneService.scanCloneIndex(root: empty).isEmpty, "empty folder has clones")
+    // Review C (F19): the count Settings now makes off the main thread is the same.
+    try expect(CatalogCloneService.countClonesLeft(in: root) == 1, "count of clones left")
+    try expect(CatalogCloneService.countClonesLeft(in: empty) == 0, "count in an empty folder")
+    // Second look 8: in the default folder a clone from before the marker
+    // counts too, and counting writes no marker; elsewhere it does not count.
+    let stand = base.appendingPathComponent("default-standin")
+    let unmarked = stand.appendingPathComponent("Utility/oldclone")
+    try fm.createDirectory(at: unmarked.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try git(["clone", "-q", upstream.path, unmarked.path], in: base)
+    try git(["remote", "set-url", "origin", "https://github.com/kika/oldclone.git"], in: unmarked)
+    CloneLocation.defaultRootOverride = stand
+    defer { CloneLocation.defaultRootOverride = nil }
+    try expect(CatalogCloneService.countClonesLeft(in: stand) == 1, "the default folder's unmarked clone not counted")
+    try expect(!CatalogCloneService.hasCloneMarker(unmarked), "counting wrote a marker")
+    CloneLocation.defaultRootOverride = base.appendingPathComponent("somewhere-else")
+    try expect(CatalogCloneService.countClonesLeft(in: stand) == 0, "an unmarked clone in a custom folder counted")
 }
 
 await check("build 41 review: Check Clones for Updates looks for local edits only in behind clones") {

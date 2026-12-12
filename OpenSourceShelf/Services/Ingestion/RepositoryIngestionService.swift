@@ -14,7 +14,7 @@ enum RepositoryIngestionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidGitHubURL:
-            "Not a valid GitHub repository URL."
+            "Not a valid GitHub repo link."
         case .cancelled:
             "Ingestion was cancelled."
         }
@@ -137,7 +137,7 @@ enum RepositoryIngestionService {
 
             let metadata = RepositoryMetadataRecord(
                 repositoryID: repositoryID,
-                description: info.description,
+                description: info.cleanDescription,
                 stars: info.stars,
                 forks: info.forks,
                 openIssues: info.openIssues,

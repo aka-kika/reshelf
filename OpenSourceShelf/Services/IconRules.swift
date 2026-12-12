@@ -73,3 +73,52 @@ struct IconFailureLog {
         defaults.set(all, forKey: key)
     }
 }
+
+/// Which avatar downloads run (review A17): the avatar belongs to the owner,
+/// so one download covers all their repos, and at most `limit` run at once.
+/// Not thread-safe; IconFetcher keeps it behind a lock.
+struct IconQueue {
+    let limit: Int
+    /// Owner key (lowercased) to the repos waiting for that avatar.
+    private(set) var waiting: [String: [UUID]] = [:]
+    /// Owner key to the owner as written in the link, for the download URL.
+    private(set) var spelling: [String: String] = [:]
+    /// Owners not started yet, oldest first.
+    private(set) var queued: [String] = []
+    private(set) var running = Set<String>()
+
+    init(limit: Int) { self.limit = limit }
+
+    /// Adds a repo. Returns the owners to start downloading now.
+    mutating func add(_ id: UUID, owner: String) -> [String] {
+        let key = owner.lowercased()
+        if waiting[key] == nil {
+            waiting[key] = []
+            spelling[key] = owner
+            queued.append(key)
+        }
+        if !(waiting[key]?.contains(id) ?? false) { waiting[key]?.append(id) }
+        return startable()
+    }
+
+    /// A download ended. Returns the repos it covers and the owners to start next.
+    mutating func finish(owner: String) -> (projects: [UUID], start: [String]) {
+        let key = owner.lowercased()
+        running.remove(key)
+        let projects = waiting.removeValue(forKey: key) ?? []
+        spelling.removeValue(forKey: key)
+        return (projects, startable())
+    }
+
+    func owner(for key: String) -> String { spelling[key] ?? key }
+
+    private mutating func startable() -> [String] {
+        var start: [String] = []
+        while running.count < limit, !queued.isEmpty {
+            let key = queued.removeFirst()
+            running.insert(key)
+            start.append(key)
+        }
+        return start
+    }
+}

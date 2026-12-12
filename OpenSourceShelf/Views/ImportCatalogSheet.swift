@@ -71,7 +71,7 @@ struct ImportCatalogSheet: View {
     private func planSummary(_ plan: CatalogImportService.Plan) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             row(count: plan.additions.count,
-                label: "new project\(plan.additions.count == 1 ? "" : "s") to add",
+                label: "new repo\(plan.additions.count == 1 ? "" : "s") to add",
                 symbol: "plus.circle")
 
             if !plan.matches.isEmpty {
@@ -79,7 +79,7 @@ struct ImportCatalogSheet: View {
                     label: "already in your catalog",
                     symbol: "equal.circle")
 
-                Toggle("Also update the projects I already have", isOn: $updateExisting)
+                Toggle("Also update the repos I already have", isOn: $updateExisting)
                     .font(.system(size: 12))
                     .toggleStyle(.checkbox)
 
@@ -112,7 +112,9 @@ struct ImportCatalogSheet: View {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                Text("Nothing was imported: the catalog couldn't be saved. Check that the disk has free space, then try again.")
+                Text(result.backupFailed
+                     ? "Nothing was imported: the backup taken first couldn't be written to ~/reshelf/backups. Check that the disk has free space, then try again."
+                     : "Nothing was imported: the catalog couldn't be saved. Check that the disk has free space, then try again.")
                     .font(.system(size: 13))
                     .fixedSize(horizontal: false, vertical: true)
             }

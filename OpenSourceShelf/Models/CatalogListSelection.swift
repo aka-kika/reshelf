@@ -9,3 +9,14 @@ enum CatalogListSelection: Equatable {
         return nil
     }
 }
+
+/// When the list selects its first visible row by itself: only when nothing is
+/// selected. The task's id changes when either part does.
+struct SelectionSeed: Hashable {
+    let firstVisibleID: UUID?
+    let isEmpty: Bool
+
+    static func seed(current: CatalogListSelection?, firstVisibleID: UUID?) -> UUID? {
+        current == nil ? firstVisibleID : nil
+    }
+}

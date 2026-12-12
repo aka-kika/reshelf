@@ -4,6 +4,7 @@
     shelf.py find <terms...>                 Top Shelf matches (step 1)
     shelf.py find --collector <terms...>     The Collector matches (step 2, only if needed)
     shelf.py find --top                      every Top Shelf repo, recently added first
+    shelf.py find --ui [terms...]            repos they marked for their UI, Top Shelf first
     shelf.py clone <name-or-github-url>      dry run: shows where it would go + license
     shelf.py clone <name-or-github-url> --yes    actually clone (only after the user said yes)
     shelf.py fits                            the user's own repos under My Repos, with last run
@@ -14,9 +15,26 @@
                                              (dry run without --yes)
     shelf.py fits <repo> --used <name> --what "what you borrowed" [--yes]
                                              a fit you used: `used` below, then hidden from the list
-    shelf.py used <name-or-github-url> --what "what you borrowed"
+    shelf.py used <name-or-github-url> --what "what you borrowed" [--project <name>] [--dry-run] [--compatible]
                                              after borrowing code: thank-you line in this project's
                                              ACKNOWLEDGEMENTS.md + "Reshelfed in <project>" in reshelf
+                                             (no clear license or limited use: refused; share-alike: only with
+                                             --compatible, after the user said their project's
+                                             license allows it)
+    shelf.py reshelfed [--json]              every repo their projects used, by project, with its
+                                             license and whether the user starred it on GitHub
+    shelf.py reshelfed --star <name> [--star <name> ...] [--yes]
+                                             star those on GitHub, ONLY after the user said yes
+                                             (dry run without --yes)
+
+Licenses, one rule in four groups (see license_group):
+  permissive   (MIT, BSD, Apache 2.0, ISC ...): fine to reuse; keep the notice and license text
+  share-alike  (GPL, AGPL, LGPL, MPL ...): read and learn; reuse only in a project under a
+               license that allows it
+  limited use  (BUSL, SSPL, Elastic, PolyForm, non-commercial, Commons Clause ...): read and
+               learn only; reuse needs the author's permission
+  no clear license (none, unclear, or a name reshelf does not know): read only, never copy
+Cloning to read is fine in every group.
 
 Reads the reshelf app's catalog (live store, or the newest JSON backup) read-only.
 Yard Sale is always left out: those repos are on their way out.
@@ -34,6 +52,8 @@ which the app applies the next time its window is active (or at launch).
 which the app applies the same way, as its own "Hide from <repo> Fits" (the app backs up
 first). `fits` counts those lines as hidden at once, so the next session skips them.
 """
+import calendar
+import concurrent.futures
 import glob
 import json
 import os
@@ -83,6 +103,21 @@ def _archived_strings(blob):
     return [x for x in objs[1:] if isinstance(x, str)]
 
 
+def _newest_backup():
+    """(path, data) of the newest backup that parses, newest first; a broken
+    file is skipped. (None, None) when there is none; "unreadable" when every
+    one is broken."""
+    backups = sorted(glob.glob(os.path.join(RESHELF_HOME, "backups", "catalog-*.json")),
+                     key=os.path.getmtime, reverse=True)
+    for path in backups:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return path, json.load(fh)
+        except (OSError, ValueError):
+            continue
+    return ("unreadable" if backups else None), None
+
+
 def load_catalog():
     if os.path.exists(STORE):
         try:
@@ -109,13 +144,16 @@ def load_catalog():
                 used_in=_archived_strings(r["USEDIN"])) for r in rows])
         except sqlite3.Error:
             pass
-    backups = sorted(glob.glob(os.path.join(RESHELF_HOME, "backups", "catalog-*.json")),
-                     key=os.path.getmtime, reverse=True)
-    if not backups:
+    path, data = _newest_backup()
+    if path is None:
         sys.exit("No reshelf catalog found. Open the reshelf app once so it writes one.")
-    data = json.load(open(backups[0]))
+    if data is None:
+        sys.exit("No readable reshelf catalog: the store did not open and no backup in "
+                 f"{os.path.join(RESHELF_HOME, 'backups')} parses. Open the reshelf app once.")
     rows = data.get("projects", []) if isinstance(data, dict) else data
-    return f"backup {os.path.basename(backups[0])}", _with_pending_used([dict(
+    if not isinstance(rows, list):
+        rows = []
+    return f"backup {os.path.basename(path)}", _with_pending_used([dict(
         name=p.get("name", ""), short=p.get("shortDescription", ""),
         long=p.get("longDescription", ""), url=p.get("githubURL", ""),
         category=p.get("category", ""), status=p.get("status", "collector"),
@@ -126,22 +164,37 @@ def load_catalog():
         likes_ui=bool(p.get("likesUI")), used_in=list(p.get("usedIn") or [])) for p in rows])
 
 
-def _pending_used():
-    """Lines `used` wrote that the app has not applied yet (it reads them when
-    its window is next active): {owner/repo lowercased: [project, ...]}."""
-    pending = {}
+def _inbox_entries(path):
+    """The good lines of an inbox file: JSON objects only, read up to the last
+    newline (a half-written last line waits for the app). Never raises."""
     try:
-        lines = open(USED_INBOX, encoding="utf-8").read().splitlines()
+        with open(path, "rb") as fh:
+            data = fh.read()
     except OSError:
-        return pending
-    for line in lines:
+        return []
+    data = data[:data.rfind(b"\n") + 1]
+    out = []
+    for line in data.decode("utf-8", errors="replace").splitlines():
         try:
             e = json.loads(line)
         except ValueError:
             continue
-        o = owner_repo("github.com/" + e.get("repo", "")) or owner_repo(e.get("repo", ""))
-        if o and e.get("project"):
-            pending.setdefault(f"{o[0]}/{o[1]}".lower(), []).append(e["project"])
+        if isinstance(e, dict):
+            out.append(e)
+    return out
+
+
+def _pending_used():
+    """Lines `used` wrote that the app has not applied yet (it reads them when
+    its window is next active): {owner/repo lowercased: [project, ...]}."""
+    pending = {}
+    for e in _inbox_entries(USED_INBOX):
+        repo, project = e.get("repo"), e.get("project")
+        if not isinstance(repo, str) or not isinstance(project, str):
+            continue
+        o = owner_repo("github.com/" + repo) or owner_repo(repo)
+        if o and project:
+            pending.setdefault(f"{o[0]}/{o[1]}".lower(), []).append(project)
     return pending
 
 
@@ -184,7 +237,7 @@ def _github_name(value):
 
 
 def owner_repo(url):
-    m = re.search(r"github\.com[/:]([^/\s]+)/([^/\s#?]+)", url or "")
+    m = re.search(r"github\.com[/:]([^/\s]+)/([^/\s#?]+)", url or "", flags=re.I)
     if not m:
         return None
     owner, repo = m.group(1), re.sub(r"\.git$", "", m.group(2), flags=re.I)
@@ -278,21 +331,126 @@ def clone_path(p, index):
 
 # --- license -------------------------------------------------------------------
 
-def license_note(raw):
+# One table with the app (OpenSourceShelf/Services/LicenseTable.swift and
+# LicenseGroup.swift): the same words, the same steps, the same groups.
+# Tests/LicenseAgree runs both over one list of names.
+_CHOICE_RANK = {"permissive": 0, "publicDomain": 0, "weakCopyleft": 1, "strongCopyleft": 2,
+                "restricted": 3, "noLicense": 4, "unknown": 4}
+_STRICT_GROUP = {"permissive": "permissive", "publicDomain": "permissive",
+                 "weakCopyleft": "share-alike", "strongCopyleft": "share-alike",
+                 "restricted": "limited use", "noLicense": "no clear license",
+                 "unknown": "no clear license"}
+_INFO = {"mit": "permissive", "apache": "permissive", "bsd": "permissive", "isc": "permissive",
+         "zlib": "permissive", "boost": "permissive", "postgresql": "permissive",
+         "wtfpl": "permissive", "ccBy": "permissive", "publicDomain": "publicDomain",
+         "mpl": "weakCopyleft", "lgpl": "weakCopyleft", "epl": "weakCopyleft",
+         "ccBySA": "weakCopyleft", "gpl": "strongCopyleft", "agpl": "strongCopyleft",
+         "eupl": "strongCopyleft", "busl": "restricted", "sspl": "restricted"}
+_BY_ID = {"mit": "mit", "expat": "mit", "x11": "mit", "apache": "apache", "bsd": "bsd",
+          "0bsd": "bsd", "ncsa": "bsd", "isc": "isc", "zlib": "zlib", "gpl": "gpl", "agpl": "agpl",
+          "lgpl": "lgpl", "mpl": "mpl", "epl": "epl", "eupl": "eupl", "busl": "busl",
+          "boost": "boost", "postgresql": "postgresql", "wtfpl": "wtfpl",
+          "unlicense": "publicDomain", "cc0": "publicDomain", "sspl": "sspl", "elastic": "sspl",
+          "polyform": "sspl"}
+_BY_NAME = {"general public": "gpl", "gpl": "gpl", "affero general public": "agpl",
+            "lesser general public": "lgpl", "library general public": "lgpl",
+            "mozilla public": "mpl", "eclipse public": "epl", "european union public": "eupl",
+            "boost software": "boost", "business source": "busl", "apache software": "apache",
+            "public domain": "publicDomain", "creative commons zero": "publicDomain",
+            "cc by": "ccBy", "creative commons attribution": "ccBy", "cc by sa": "ccBySA",
+            "creative commons attribution sharealike": "ccBySA", "server side public": "sspl",
+            "elastic": "sspl"}
+_LIMITING = {"nc", "nd", "noncommercial", "noderivatives", "sspl", "elastic", "polyform",
+             "proprietary"}
+_FILLER = {"the", "license", "licence", "version", "only", "or", "later", "and", "any", "gnu",
+           "international", "universal"}
+
+
+def _key_words(k):
+    """The app's LicenseInfo.keyWords: lowercased words without versions and filler."""
+    out = []
+    for word in re.split(r"[^\w.+]|_", k):
+        word = word.strip(".+")
+        if not word or word in _FILLER:
+            continue
+        if word in _BY_ID:
+            out.append(word)
+            continue
+        if re.fullmatch(r"v?\d+(\.\d+)*[a-z]?", word):
+            continue
+        m = re.search(r"v?\d+(\.\d+)*$", word)
+        if m and word[:m.start()] in _BY_ID:
+            out.append(word[:m.start()])
+            continue
+        out.append(word)
+    return out
+
+
+def _strictness(raw):
+    """The app's LicenseInfo.lookup, as a strictness name."""
     k = (raw or "").strip().lower()
-    if k in ("", "none"):
-        return "NO LICENSE - study only, do not copy code"
-    if k in ("noassertion", "other"):
-        return "UNCLEAR LICENSE - read its LICENSE file before reusing code"
-    if "agpl" in k:
-        return f"{raw} - strong copyleft, even for network use"
-    if "lgpl" in k or "mpl" in k or "epl" in k:
-        return f"{raw} - weak copyleft"
-    if "gpl" in k:
-        return f"{raw} - strong copyleft"
-    if "busl" in k or "business source" in k:
-        return f"{raw} - source-available, not open source"
-    return raw
+    if k in ("", "none") or k in ("noassertion", "other"):
+        return "noLicense"
+    # A choice of licenses ("MIT OR GPL-3.0"): the least strict one names it, in
+    # any order. "or later" and "or any later version" are not a choice.
+    choices = [c.strip("() ") for c in re.split(r"\s+or\s+(?!later\b|any\b)", k)]
+    choices = [c for c in choices if c]
+    if len(choices) > 1:
+        return min((_strictness(c) for c in choices), key=_CHOICE_RANK.get)
+    tokens = set(t for t in re.split(r"[^\w]|_", k) if t)
+    if tokens & _LIMITING or ("commons" in tokens and "clause" in tokens):
+        return "restricted"
+    if "and" in tokens and " and " in k and "general" not in k:
+        return "unknown"
+    if re.match(r"^bsl[ -]?1\.0", k):
+        return "permissive"
+    if re.match(r"^bsl[ -]?1\.1", k):
+        return "restricted"
+    words = _key_words(k)
+    if " ".join(words) in _BY_NAME:
+        return _INFO[_BY_NAME[" ".join(words)]]
+    if words[:2] == ["do", "what"]:
+        return "permissive"
+    if words and words[0] in _BY_ID:
+        return _INFO[_BY_ID[words[0]]]
+    return "unknown"
+
+
+def is_missing(raw):
+    return (raw or "").strip().lower() in ("", "none")
+
+
+def license_group(raw):
+    """"permissive", "share-alike", "limited use" or "no clear license" (the app's
+    LicenseGroup). A license reshelf does not know is never guessed: no clear license."""
+    return _STRICT_GROUP[_strictness(raw)]
+
+
+def license_note(raw):
+    """One plain line: the license, its group, and what it lets the user do. The
+    app's LicenseGroup.cloneLine words, with a short note added for GPL, AGPL and
+    Apache."""
+    k = (raw or "").strip().lower()
+    group = license_group(raw)
+    if is_missing(raw):
+        return "No license: Read only. Don't copy its code; the author can add a license"
+    if group == "no clear license":
+        shown = "Unclear license" if k in ("noassertion", "other") else raw
+        return f"{shown}: reshelf does not know this license. Read its LICENSE file; until then, read only"
+    if group == "limited use":
+        return f"{raw}: limited use. Read and learn only. Its license limits use; reuse needs the author's permission"
+    if group == "share-alike":
+        extra = ""
+        if "agpl" in k or "affero" in k:
+            extra = " (for AGPL the whole project under it, even for a web service)"
+        elif ("gpl" in k or "general public" in k) and "lgpl" not in k and "lesser" not in k:
+            extra = " (for GPL the whole project under it)"
+        return (f"{raw}: share-alike. Read and learn. Its code goes only into a project under a "
+                f"license that allows it{extra}")
+    note = f"{raw}: permissive. Fine to reuse. Keep its copyright notice and license text with the code"
+    if "apache" in k:
+        note += ", and its NOTICE file and a note of what you changed"
+    return note
 
 
 # --- find ----------------------------------------------------------------------
@@ -319,29 +477,38 @@ def match_score(p, terms):
 def cmd_find(args):
     collector = "--collector" in args
     list_top = "--top" in args
+    # --ui: the repos the user marked for their look (the brush in the app),
+    # Top Shelf and The Collector, with or without terms. For design work.
+    ui_only = "--ui" in args
     terms = [a for a in args if not a.startswith("--")]
-    if not terms and not list_top:
-        sys.exit("Give search terms, or --top to list the whole Top Shelf.")
+    if not terms and not list_top and not ui_only:
+        sys.exit("Give search terms, or --top to list the whole Top Shelf, or --ui for the repos marked for their UI.")
     source, catalog = load_catalog()
     root = clone_root()
     index = clone_index(root)
     status = "collector" if collector else "topShelf"
     hits = []
     for p in catalog:
-        if p["status"] != status:
+        if ui_only:
+            if not p.get("likes_ui") or p["status"] not in ("topShelf", "collector"):
+                continue
+        elif p["status"] != status:
             continue
-        s = match_score(p, terms)
+        s = match_score(p, terms) if terms else 1
+        if ui_only and s > 0 and p["status"] == "topShelf":
+            s += 1000  # Top Shelf first, as everywhere
         if s > 0:
             path = clone_path(p, index)
             hits.append((s, p["added"], path is not None, p, path))
     # Best match first; among equal matches, the most recently added.
     hits.sort(key=lambda h: (h[0], h[1], h[2]), reverse=True)
 
-    label = "The Collector" if collector else "Top Shelf"
+    label = "Marked for their UI" if ui_only else ("The Collector" if collector else "Top Shelf")
     print(f"{label}: {len(hits)} match(es)   (source: {source}, clones: {root})\n")
     for s, added, is_cloned, p, path in hits[:25]:
         day = datetime.fromtimestamp(added, timezone.utc).strftime("%Y-%m-%d") if added > APPLE_EPOCH else "?"
-        print(f"- {p['name']}  [{p['category'] or 'no category'}]  added {day}  "
+        where = ({"topShelf": "Top Shelf", "collector": "The Collector"}[p["status"]] + " · ") if ui_only else ""
+        print(f"- {p['name']}  [{where}{p['category'] or 'no category'}]  added {day}  "
               f"{'CLONED' if is_cloned else 'not cloned'}")
         if p["short"]:
             print(f"    {p['short'][:140]}")
@@ -353,7 +520,9 @@ def cmd_find(args):
             print(f"    {line}")
     if len(hits) > 25:
         print(f"\n({len(hits) - 25} more; narrow the terms)")
-    if not collector:
+    if ui_only:
+        print("\nStudy their look first (screenshots, view code); the license group still decides what code can be copied.")
+    elif not collector:
         print("\nNothing that fits? Next step: shelf.py find --collector <terms>")
 
 
@@ -378,31 +547,34 @@ def load_my_repos():
                 own = "ZFITSETTINGSJSON" if "ZFITSETTINGSJSON" in cols else "''"
                 fit_cols = {c[1] for c in db.execute("PRAGMA table_info(ZREPOFIT)")}
                 kept = "ZISPINNED" if "ZISPINNED" in fit_cols else "0"
+                score = "ZSCORE" if "ZSCORE" in fit_cols else "0"
+                signature = "ZRUNSIGNATURE" if "ZRUNSIGNATURE" in cols else "''"
                 bumped = "ZISBUMPED" if "ZISBUMPED" in fit_cols else "0"
                 for r in db.execute(f"""SELECT ZID, ZFULLNAME, ZGITHUBURL, ZSUMMARY, ZLASTRUNAT,
-                                       ZLASTRUNNOTE, ZSORTINDEX, {language} AS LANGUAGE, {own} AS OWNFILTER
+                                       ZLASTRUNNOTE, ZSORTINDEX, {language} AS LANGUAGE, {own} AS OWNFILTER,
+                                       {signature} AS SIGNATURE
                                        FROM ZMYREPO ORDER BY ZSORTINDEX, ZFULLNAME"""):
                     fits = [dict(key=f["ZREPOKEY"] or "", rank=f["ZRANK"] or 0, why=f["ZWHY"] or "",
                                  new=bool(f["ZISNEW"]), hidden=bool(f["ZISHIDDEN"]),
-                                 kept=bool(f["KEPT"]), made_room=bool(f["BUMPED"]))
+                                 kept=bool(f["KEPT"]), made_room=bool(f["BUMPED"]),
+                                 score=float(f["SCORE"] or 0))
                             for f in db.execute(f"""SELECT ZREPOKEY, ZRANK, ZWHY, ZISNEW, ZISHIDDEN,
-                                                    {kept} AS KEPT, {bumped} AS BUMPED
+                                                    {kept} AS KEPT, {bumped} AS BUMPED, {score} AS SCORE
                                                     FROM ZREPOFIT WHERE ZMYREPOID = ? ORDER BY ZRANK""",
                                                 (r["ZID"],))]
                     repos.append(dict(full=r["ZFULLNAME"] or "", url=r["ZGITHUBURL"] or "",
                                       summary=r["ZSUMMARY"] or "", last=_apple_time(r["ZLASTRUNAT"]),
                                       note=r["ZLASTRUNNOTE"] or "", language=r["LANGUAGE"] or "",
-                                      own_filter=r["OWNFILTER"] or "", fits=fits))
+                                      own_filter=r["OWNFILTER"] or "", fits=fits,
+                                      signature=r["SIGNATURE"] or ""))
                 return "live catalog", _with_pending_hides(repos)
             if "ZTOOLPROJECT" in tables:
                 return "live catalog", []
         except sqlite3.Error:
             pass
-    backups = sorted(glob.glob(os.path.join(RESHELF_HOME, "backups", "catalog-*.json")),
-                     key=os.path.getmtime, reverse=True)
-    if not backups:
+    path, data = _newest_backup()
+    if data is None:
         return "no catalog", []
-    data = json.load(open(backups[0]))
     rows = data.get("myRepos", []) if isinstance(data, dict) else []
     repos = []
     for r in sorted(rows, key=lambda r: (r.get("sortIndex", 0), r.get("fullName", ""))):
@@ -413,27 +585,22 @@ def load_my_repos():
             language=r.get("language") or "", own_filter=r.get("fitSettings") or "",
             fits=[dict(key=f.get("repo", ""), rank=f.get("rank", 0), why=f.get("why", ""),
                        new=bool(f.get("isNew")), hidden=bool(f.get("isHidden")),
-                       kept=bool(f.get("isPinned")), made_room=bool(f.get("isBumped")))
+                       kept=bool(f.get("isPinned")), made_room=bool(f.get("isBumped")),
+                       score=float(f.get("score") or 0))
                   for f in sorted(r.get("fits", []), key=lambda f: f.get("rank", 0))]))
-    return f"backup {os.path.basename(backups[0])}", _with_pending_hides(repos)
+    return f"backup {os.path.basename(path)}", _with_pending_hides(repos)
 
 
 def _pending_hides():
     """Hides `fits --hide` queued that the app has not applied yet:
-    {her repo owner/name lowercased: {shelf repo key, ...}}."""
+    {the user's repo owner/name lowercased: {shelf repo key, ...}}."""
     pending = {}
-    try:
-        lines = open(FITS_INBOX, encoding="utf-8").read().splitlines()
-    except OSError:
-        return pending
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
+    for e in _inbox_entries(FITS_INBOX):
+        if e.get("action", "hide") != "hide":
             continue
-        if not isinstance(e, dict) or e.get("action", "hide") != "hide":
+        if not isinstance(e.get("myRepo"), str) or not isinstance(e.get("repo"), str):
             continue
-        mine, repo = str(e.get("myRepo", "")).strip().lower(), str(e.get("repo", "")).strip().lower()
+        mine, repo = e["myRepo"].strip().lower(), e["repo"].strip().lower()
         if mine and repo:
             pending.setdefault(mine, set()).add(repo)
     return pending
@@ -558,13 +725,54 @@ def _passes(filters, repo, p, facts):
     if filters["hide_archived"] and f.get("archived"):
         return False
     lic = (p["license"] or f.get("license") or "").upper()
+    # Always, not a setting (Kika, 29 Nov): no clear license is never a fit.
+    if license_group(lic) == "no clear license":
+        return False
     if filters["hide_gpl"] and "GPL" in lic and "LGPL" not in lic:
         return False
     if filters["months"]:
         when = p.get("updated") or f.get("pushed")
-        if not when or when < time.time() - filters["months"] * 30.44 * 86400:
+        if not when or when < _months_ago(filters["months"]):
             return False
     return True
+
+
+def _months_ago(months, now=None):
+    """The app's cutoff: the same day `months` calendar months back, local time,
+    clamped to the month's last day (31 Aug less 6 months is 28 or 29 Feb)."""
+    d = datetime.fromtimestamp(time.time() if now is None else now)
+    y, m = d.year, d.month - months
+    while m <= 0:
+        m += 12
+        y -= 1
+    day = min(d.day, calendar.monthrange(y, m)[1])
+    return d.replace(year=y, month=m, day=day).timestamp()
+
+
+# The app's FitScorer.version: a list saved by an older scoring ranks GPL and
+# AGPL lower when shown (FitScorer.reorderedForCopyleft).
+FIT_VERSION = 3
+_COPYLEFT_DROP = 0.7
+
+
+def _strong_copyleft(lic):
+    up = (lic or "").upper()
+    return "GPL" in up and "LGPL" not in up
+
+
+def _reordered_for_copyleft(repo, shown):
+    """The app's order for a list from an older scoring version: GPL and AGPL
+    scores times 0.7, stable, only when every fit has a saved score."""
+    sig = repo.get("signature") or ""
+    if not sig or sig.startswith(f"v{FIT_VERSION} "):
+        return shown
+    if not any(_strong_copyleft(p["license"]) for _, p in shown) or \
+            not all((f.get("score") or 0) > 0 for f, _ in shown):
+        return shown
+    def key(item):
+        i, (f, p) = item
+        return (-(f["score"] * (_COPYLEFT_DROP if _strong_copyleft(p["license"]) else 1)), i)
+    return [pair for _, pair in sorted(enumerate(shown), key=key)]
 
 
 def _shown_fits(repo, by_key, filters=None, facts=None):
@@ -576,10 +784,14 @@ def _shown_fits(repo, by_key, filters=None, facts=None):
         p = by_key.get(f["key"])
         if f["hidden"] or f.get("made_room") or not p or p["status"] not in ("topShelf", "collector"):
             continue
+        # Never a fit, and not the user's filter's doing: not counted as "left out by the filter".
+        if license_group(p["license"] or (facts or {}).get(f["key"], {}).get("license", "")) == "no clear license":
+            continue
         if filters and not _passes(filters, repo, dict(p, key=f["key"]), facts or {}):
             filtered += 1
             continue
         shown.append((f, p))
+    shown = _reordered_for_copyleft(repo, shown)
     if filters and len(shown) > filters["limit"]:
         filtered += len(shown) - filters["limit"]
         shown = shown[:filters["limit"]]
@@ -587,8 +799,9 @@ def _shown_fits(repo, by_key, filters=None, facts=None):
 
 
 def _fits_args(args):
-    """(here, wanted, hides, used, what, project, yes) from the fits arguments."""
+    """(here, wanted, hides, used, what, project, yes, compatible) from the fits arguments."""
     here, yes, hides, used, what, project, rest = False, False, [], [], "", "", []
+    compatible = False
     i = 0
     while i < len(args):
         a = args[i]
@@ -607,18 +820,20 @@ def _fits_args(args):
             here = True
         elif a == "--yes":
             yes = True
+        elif a == "--compatible":
+            compatible = True
         elif a.startswith("--"):
             sys.exit(f"Unknown option {a}.")
         else:
             rest.append(a)
         i += 1
-    return here, " ".join(rest).strip(), hides, used, what, project, yes
+    return here, " ".join(rest).strip(), hides, used, what, project, yes, compatible
 
 
 def cmd_fits(args):
-    here, wanted, hides, used_names, what, project, yes = _fits_args(args)
+    here, wanted, hides, used_names, what, project, yes, compatible = _fits_args(args)
     if (hides or used_names) and not (wanted or here):
-        sys.exit("Say which of her repos: shelf.py fits <repo> --hide <name> (or --here).")
+        sys.exit("Say which of their repos: shelf.py fits <repo> --hide <name> (or --here).")
     if used_names and not what.strip():
         sys.exit('--used needs --what "what you borrowed".')
     source, repos = load_my_repos()
@@ -663,7 +878,7 @@ def cmd_fits(args):
 
     name = repo["full"].split("/")[-1]
     if hides or used_names:
-        _hide_fits(repo, hides, used_names, what, project, yes)
+        _hide_fits(repo, hides, used_names, what, project, yes, compatible)
         return
     if repo["last"] is None:
         print(f"{name}: Find Fits has not run yet. It runs only when the user asks, in the "
@@ -680,6 +895,7 @@ def cmd_fits(args):
     print(f"Fits for {repo['full']}: {len(shown)}, best fit first   last run {_day_time(repo['last'])}"
           f"   (source: {source})")
     print(f"  filter: {'its own' if own else 'the main one (Settings > Fits)'}: {_filter_summary(used)}")
+    print("  Repos without a clear license are left out of fits.")
     if repo["note"]:
         print(f"  note: {repo['note']}")
     if not shown:
@@ -715,7 +931,7 @@ def cmd_fits(args):
 
 
 def _match_fits(repo, name, by_key):
-    """The fits of one of her repos that a name means: the shelf repo's name
+    """The fits of one of the user's repos that a name means: the shelf repo's name
     (every listing with that name), or owner/repo / a GitHub link."""
     o = owner_repo(name) or owner_repo("github.com/" + name)
     key = f"{o[0]}/{o[1]}".lower() if o and "/" in name else ""
@@ -724,7 +940,7 @@ def _match_fits(repo, name, by_key):
             or (f["key"] in by_key and by_key[f["key"]]["name"].lower() == name.strip().lower())]
 
 
-def _hide_fits(repo, hides, used_names, what, project, yes):
+def _hide_fits(repo, hides, used_names, what, project, yes, compatible=False):
     """--hide / --used: queue the app's own Hide for these fits (fits-inbox.jsonl)."""
     by_key = _catalog_by_key()
     mine = repo["full"]
@@ -748,7 +964,7 @@ def _hide_fits(repo, hides, used_names, what, project, yes):
         for name in dict.fromkeys(used_names):
             keys = {f["key"] for n, f, u in plan if u and n == name}
             for key in keys:
-                extra = ["--project", project] if project else []
+                extra = (["--project", project] if project else []) + (["--compatible"] if compatible else [])
                 print(f"-- used {key}")
                 try:
                     cmd_used([key, "--what", what] + extra + ([] if yes else ["--dry-run"]))
@@ -815,21 +1031,31 @@ def ack_line(owner, repo, license_raw, what):
 
 
 def cmd_used(args):
-    what, project, dry = "", "", "--dry-run" in args
+    what, project, dry, compatible = "", "", False, False
     rest = []
     i = 0
     while i < len(args):
-        if args[i] == "--what" and i + 1 < len(args):
-            what = args[i + 1]
+        a = args[i]
+        if a in ("--what", "--project"):
+            # A missing value must not turn the next flag into the value.
+            if i + 1 >= len(args) or args[i + 1].startswith("--"):
+                sys.exit(f"{a} needs a value. Nothing was written.")
+            if a == "--what":
+                what = args[i + 1]
+            else:
+                project = args[i + 1]
             i += 2
-        elif args[i] == "--project" and i + 1 < len(args):
-            project = args[i + 1]
-            i += 2
-        elif args[i].startswith("--"):
-            i += 1
+            continue
+        if a == "--dry-run":
+            dry = True
+        elif a == "--compatible":
+            compatible = True
+        elif a.startswith("--"):
+            # A mistyped --dry-run must not write for real.
+            sys.exit(f"Unknown option {a}. Nothing was written.")
         else:
-            rest.append(args[i])
-            i += 1
+            rest.append(a)
+        i += 1
     wanted = " ".join(rest).strip()
     if not wanted or not what.strip():
         sys.exit('Usage: shelf.py used <name-or-github-url> --what "what you borrowed" '
@@ -848,10 +1074,19 @@ def cmd_used(args):
     o = owner_repo(p["url"])
     if not o:
         sys.exit(f"{p['name']} has no GitHub link on the shelf.")
+    if p["status"] == "yardSale":
+        sys.exit(f"{p['name']} is in the Yard Sale, on its way out of the shelf; nothing was recorded. "
+                 "Ask the user to move it back to a shelf in the app first if they still want it.")
     k = (p["license"] or "").strip().lower()
-    if k in ("", "none", "noassertion", "other"):
+    group = license_group(p["license"])
+    if group in ("no clear license", "limited use"):
         sys.exit(f"{p['name']}: {license_note(p['license'])}. Its code must not be copied, "
                  "so nothing was recorded. Take the idea only, written your own way.")
+    if group == "share-alike" and not compatible:
+        sys.exit(f"{p['name']}: {license_note(p['license'])}. Nothing was recorded. Ask the user "
+                 "whether their project is under a license that allows this code; only after "
+                 "their yes, run again with --compatible. If not, take the idea only, written "
+                 "your own way.")
 
     folder = _project_dir()
     if not folder:
@@ -891,12 +1126,114 @@ def cmd_used(args):
         fh.write(json.dumps(entry, sort_keys=True) + "\n")
     print(f"Recorded: {p['name']} reshelfed in {project} (reshelf shows it the next time its window "
           "is active).")
-    if any(x in k for x in ("mit", "apache", "bsd", "isc", "zlib")):
-        print(f"Keep {p['name']}'s copyright and license notice with the copied code ({p['license']}).")
-    if "gpl" in k and "lgpl" not in k:
-        print(f"Careful: {p['license']} is strong copyleft; it can't ship in an App Store app.")
+    if group == "permissive":
+        print(f"Keep {p['name']}'s copyright and license notice with the copied code ({p['license']})"
+              + (", and its NOTICE file and a note of what you changed." if "apache" in k else "."))
+    else:
+        print(f"{p['license']} is share-alike: the project must stay under a license that allows it.")
+        if "gpl" in k and "lgpl" not in k:
+            print("It can't ship in an App Store app.")
     print(f"A GitHub star for {o[0]}/{o[1]} only if the user says yes "
           f"(then: gh api -X PUT user/starred/{o[0]}/{o[1]}).")
+
+
+# --- reshelfed (what their projects used, and stars) ------------------------------
+
+def _starred(owner, repo):
+    """True / False from GitHub (read-only), None when gh can't tell.
+    RESHELF_NO_GITHUB=1 skips the call (tests)."""
+    if os.environ.get("RESHELF_NO_GITHUB"):
+        return None
+    try:
+        r = subprocess.run(["gh", "api", f"user/starred/{owner}/{repo}", "--silent"],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if r.returncode == 0:
+        return True
+    return False if "404" in (r.stderr + r.stdout) else None
+
+
+def cmd_reshelfed(args):
+    as_json = "--json" in args
+    yes = "--yes" in args
+    stars = [args[i + 1] for i, a in enumerate(args) if a == "--star" and i + 1 < len(args)]
+    _, catalog = load_catalog()
+    used = [p for p in catalog if p.get("used_in")]
+    rows = []
+    for p in used:
+        o = owner_repo(p["url"])
+        rows.append(dict(name=p["name"], repo=f"{o[0]}/{o[1]}" if o else "", projects=list(p["used_in"]),
+                         license=p["license"] or "", group=license_group(p["license"]),
+                         note=license_note(p["license"]), starred=None))
+
+    def check_stars(which):
+        """Read-only star checks for these rows only, at most 6 at a time."""
+        todo = [r for r in which if r["repo"]]
+        if not todo:
+            return
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            for r, s in zip(todo, pool.map(lambda r: _starred(*r["repo"].split("/", 1)), todo)):
+                r["starred"] = s
+
+    if stars:
+        wanted = {w.lower() for w in stars}
+        picked = [r for r in rows if r["repo"] and (r["name"].lower() in wanted or r["repo"].lower() in wanted)]
+        missing = wanted - {r["name"].lower() for r in picked} - {r["repo"].lower() for r in picked}
+        if missing:
+            sys.exit(f"Not a Reshelfed repo: {', '.join(sorted(missing))}. Nothing was starred.")
+        # A bare name two repos share must not star both.
+        for w in sorted(wanted):
+            named = [r for r in picked if r["name"].lower() == w and r["repo"].lower() != w]
+            if len(named) > 1:
+                sys.exit(f"'{w}' names {len(named)} Reshelfed repos ("
+                         + ", ".join(r["repo"] for r in named) + "). Give owner/repo. Nothing was starred.")
+        check_stars(picked)
+        failed = False
+        for r in picked:
+            if r["starred"]:
+                print(f"- {r['repo']}: already starred")
+            elif not yes:
+                print(f"- {r['repo']}: would star")
+            else:
+                try:
+                    done = subprocess.run(["gh", "api", "-X", "PUT", f"user/starred/{r['repo']}", "--silent"],
+                                          capture_output=True, text=True, timeout=20)
+                    ok = done.returncode == 0
+                    why = (done.stderr or done.stdout).strip() or f"gh exited {done.returncode}"
+                except subprocess.TimeoutExpired:
+                    ok, why = False, "gh timed out after 20 s"
+                except OSError as e:
+                    ok, why = False, f"gh could not run ({e})"
+                failed = failed or not ok
+                print(f"- {r['repo']}: {'starred' if ok else 'not starred: ' + why}")
+        if not yes:
+            print("Dry run: nothing was starred. Star only after the user said yes, then run again with --yes.")
+        if failed:
+            sys.exit(1)
+        return
+    check_stars(rows)
+    if as_json:
+        print(json.dumps(rows, indent=1, sort_keys=True))
+        return
+    if not rows:
+        print("Nothing is Reshelfed yet: no project of theirs has recorded borrowed code.")
+        return
+    by_project = {}
+    for r in rows:
+        for proj in r["projects"]:
+            by_project.setdefault(proj, []).append(r)
+    print(f"Reshelfed: {len(rows)} repo(s) used in {len(by_project)} project(s)\n")
+    for proj in sorted(by_project, key=str.lower):
+        print(f"{proj}")
+        for r in sorted(by_project[proj], key=lambda r: r["name"].lower()):
+            star = {True: "starred", False: "not starred", None: "star: unknown"}[r["starred"]]
+            print(f"  - {r['name']}  ({r['repo'] or 'no GitHub link'})  {star}")
+            print(f"    license: {r['note']}")
+    unstarred = [r for r in rows if r["starred"] is False]
+    if unstarred:
+        print(f"\nNot starred yet: {len(unstarred)}. Offer once: \"Star these {len(unstarred)} on GitHub? "
+              "yes / pick / no\", and star only after a yes (reshelfed --star <name> ... --yes).")
 
 
 # --- clone ---------------------------------------------------------------------
@@ -940,7 +1277,9 @@ def cmd_clone(args):
     dest = None
     for name in (o[1], f"{o[0]}-{o[1]}"):
         candidate = os.path.join(folder, name)
-        if not os.path.exists(candidate) or not [f for f in os.listdir(candidate) if f != ".DS_Store"]:
+        if not os.path.exists(candidate) or (
+                os.path.isdir(candidate) and not os.path.islink(candidate)
+                and not [f for f in os.listdir(candidate) if f != ".DS_Store"]):
             dest = candidate
             break
     if dest is None:
@@ -963,9 +1302,13 @@ def cmd_clone(args):
     os.makedirs(folder, exist_ok=True)
     lfs = ["-c", "filter.lfs.smudge=", "-c", "filter.lfs.clean=",
            "-c", "filter.lfs.process=", "-c", "filter.lfs.required=false"]
-    result = subprocess.run(["git", *lfs, "clone", f"https://github.com/{o[0]}/{o[1]}", dest])
+    # As the app: git never waits on a login prompt (a private or deleted repo
+    # fails at once), and a download stuck under 1 KB/s for 5 minutes stops.
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="")
+    stall = ["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=300"]
+    result = subprocess.run(["git", *lfs, *stall, "clone", f"https://github.com/{o[0]}/{o[1]}", dest], env=env)
     if result.returncode != 0:
-        sys.exit("git clone failed (see above).")
+        sys.exit("git clone failed (see above). A private, renamed or deleted repo fails without asking for a login.")
     write_marker(dest)
     print(f"\nCloned. The reshelf app shows it as cloned next time its window is active.")
 
@@ -975,6 +1318,14 @@ def main():
         print(__doc__)
         return
     cmd, args = sys.argv[1], sys.argv[2:]
+    try:
+        run(cmd, args)
+    except OSError as e:
+        where = f" ({e.filename})" if getattr(e, "filename", None) else ""
+        sys.exit(f"shelf.py {cmd} stopped: {e.strerror or e}{where}.")
+
+
+def run(cmd, args):
     if cmd == "find":
         cmd_find(args)
     elif cmd == "clone":
@@ -983,8 +1334,10 @@ def main():
         cmd_fits(args)
     elif cmd == "used":
         cmd_used(args)
+    elif cmd == "reshelfed":
+        cmd_reshelfed(args)
     else:
-        sys.exit(f"Unknown command '{cmd}'. Use find, fits, used or clone.")
+        sys.exit(f"Unknown command '{cmd}'. Use find, fits, used, reshelfed or clone.")
 
 
 if __name__ == "__main__":

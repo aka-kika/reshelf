@@ -11,11 +11,21 @@ enum CatalogSave {
     /// The app never sets it.
     static var failureForTesting: Error?
 
+    /// Bumped by every successful save: with the row count it tells the agent
+    /// inboxes the catalog did not change, without reading it (review C, M4).
+    static var revision: Int {
+        revisionLock.lock(); defer { revisionLock.unlock() }
+        return savedRevision
+    }
+    private static let revisionLock = NSLock()
+    nonisolated(unsafe) private static var savedRevision = 0
+
     @discardableResult
     static func save(_ context: ModelContext, _ what: String = "your latest change") -> Bool {
         do {
             if let failureForTesting { throw failureForTesting }
             try context.save()
+            revisionLock.lock(); savedRevision &+= 1; revisionLock.unlock()
             // Shelf moves, tags, notes and folder edits do not change the
             // project count, so the list's count observer never saw them.
             // Every successful save schedules the same 2-second snapshot.

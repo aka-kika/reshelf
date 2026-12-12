@@ -241,7 +241,29 @@ func run() async throws {
     await settle()
     check("a debounced fits-only snapshot also replaces the newest", files().count == 5
           && files().first.flatMap(myRepoNote) == "debounced run")
+    // Review C (F20): an empty shelf writes no routine backup, but a labelled
+    // one before Remove from Sidebar keeps My Repos.
+    let emptyDir = backups.appendingPathComponent("empty-shelf")
+    CatalogBackupService.backupsDirectoryOverride = emptyDir
+    check("an empty shelf: no routine backup", CatalogBackupService.writeSnapshot([]) && files().isEmpty)
+    check("an empty shelf with My Repos: the labelled backup is written",
+          CatalogBackupService.writeSnapshot([], reason: "Before removing kika/app from My Repos")
+          && files().count == 1 && files().first.flatMap(myRepoNote) == "debounced run")
+    // Review C (F4): the launch backup is written on the backup queue, the
+    // same file the waiting write makes.
+    let bgDir = backups.appendingPathComponent("background")
+    CatalogBackupService.backupsDirectoryOverride = bgDir
+    CatalogBackupService.writeSnapshotInBackground(all(ctx))
+    CatalogBackupService.waitForWrites()
+    check("a background launch backup is written", files().count == 1
+          && CatalogBackupService.projects(in: files()[0]).count == all(ctx).count)
+    CatalogBackupService.writeSnapshotInBackground(all(ctx))
+    CatalogBackupService.waitForWrites()
+    check("an unchanged background backup adds nothing", files().count == 1)
+    CatalogBackupService.backupsDirectoryOverride = emptyDir
     CatalogBackupService.myReposSource = { _, _ in [] }
+    check("an empty shelf without My Repos: still nothing", CatalogBackupService.writeSnapshot([], reason: "Before x")
+          && files().count == 1)
 }
 
 try await run()

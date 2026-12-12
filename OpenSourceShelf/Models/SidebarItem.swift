@@ -33,14 +33,11 @@ enum SidebarItem: String, Identifiable, CaseIterable {
     case gamesTools = "gamesTools"
     case localFirst = "localFirst"
 
-    // Settings
-    case settings = "settings"
-
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .allProjects: "All Projects"
+        case .allProjects: "All Repos"
         case .topShelf: "Top Shelf"
         case .collector: "The Collector"
         case .yardSale: "Yard Sale"
@@ -66,14 +63,17 @@ enum SidebarItem: String, Identifiable, CaseIterable {
         case .frontendTools: "Frontend"
         case .gamesTools: "Games"
         case .localFirst: "Local-First"
-        case .settings: "Settings"
         }
     }
 
+    /// The Git logomark asset (the All Repos row; `GitLogomarkIcon` draws it).
+    static let gitLogomarkAsset = "GitLogomark"
+
     var icon: String {
         switch self {
-        case .allProjects: "square.grid.2x2"
-        case .topShelf: "star.fill"
+        // The row draws the Git logomark instead (`GitLogomarkIcon`).
+        case .allProjects: SidebarItem.gitLogomarkAsset
+        case .topShelf: ProjectStatus.topShelf.sfSymbol
         case .collector: "square.stack.3d.up"
         case .yardSale: "tag"
         case .cloned: "internaldrive"
@@ -99,23 +99,6 @@ enum SidebarItem: String, Identifiable, CaseIterable {
         case .frontendTools: "globe"
         case .gamesTools: "gamecontroller"
         case .localFirst: "house"
-        case .settings: "gearshape"
-        }
-    }
-
-    var section: SidebarSection {
-        switch self {
-        case .allProjects, .topShelf, .collector, .yardSale, .cloned, .reshelfed:
-            return .library
-        case .databaseTools, .backendTools, .agentTools,
-             .computerUseTools, .mcpTools, .internalTools,
-             .workspaceTools, .knowledgeTools, .macOSTools, .swiftUITools, .cliTools,
-             .editorTools, .devopsTools, .automationTools, .mediaTools,
-             .securityTools, .utilityTools, .frontendTools,
-             .gamesTools, .localFirst:
-            return .categories
-        case .settings:
-            return .settings
         }
     }
 
@@ -136,7 +119,7 @@ enum SidebarItem: String, Identifiable, CaseIterable {
     /// Sidebar items that narrow the catalog list.
     var isCatalogFilter: Bool {
         switch self {
-        case .allProjects, .settings:
+        case .allProjects:
             return false
         default:
             return true
@@ -146,7 +129,7 @@ enum SidebarItem: String, Identifiable, CaseIterable {
     /// Whether a catalog row matches this sidebar filter (shared by list filtering and counts).
     func matchesCatalogFilter(_ project: ToolProject) -> Bool {
         switch self {
-        case .allProjects, .settings:
+        case .allProjects:
             return true
         case .topShelf:
             return project.statusRaw == ProjectStatus.topShelf.rawValue
@@ -167,6 +150,39 @@ enum SidebarItem: String, Identifiable, CaseIterable {
 
     /// Whether one category string belongs to this category filter.
     /// The whole name: a custom category Client is not CLI, and Multimedia is not Media.
+    /// The count of every sidebar list item, in one pass over the repos: the
+    /// same numbers as filtering the repos once per item (review C, M3 D-P6:
+    /// 26 passes on every sidebar redraw). A category is looked up by its
+    /// lower-cased title; one that is not a sidebar title is tried against
+    /// each item as before.
+    static func catalogCounts(_ projects: [ToolProject]) -> [SidebarItem: Int] {
+        var counts: [SidebarItem: Int] = [:]
+        var byTitle: [String: SidebarItem] = [:]
+        for item in sidebarCategoryItems {
+            if let title = item.categoryTitle { byTitle[title.lowercased()] = item }
+        }
+        let status: [String: SidebarItem] = [
+            ProjectStatus.topShelf.rawValue: .topShelf,
+            ProjectStatus.collector.rawValue: .collector,
+            ProjectStatus.yardSale.rawValue: .yardSale,
+        ]
+        for project in projects {
+            counts[.allProjects, default: 0] += 1
+            if let shelf = status[project.statusRaw] { counts[shelf, default: 0] += 1 }
+            if project.isUsed { counts[.reshelfed, default: 0] += 1 }
+            if project.isLocalFirst { counts[.localFirst, default: 0] += 1 }
+            if CatalogCloneService.isCloned(project) { counts[.cloned, default: 0] += 1 }
+            if let item = byTitle[project.category.lowercased()] {
+                counts[item, default: 0] += 1
+            } else {
+                for item in sidebarCategoryItems where item != .localFirst && item.matchesCategory(project.category) {
+                    counts[item, default: 0] += 1
+                }
+            }
+        }
+        return counts
+    }
+
     func matchesCategory(_ category: String) -> Bool {
         guard let title = categoryTitle else { return false }
         return category.compare(title, options: .caseInsensitive) == .orderedSame
@@ -206,6 +222,20 @@ enum SidebarItem: String, Identifiable, CaseIterable {
 
 /// The sidebar's tag identity. "menu-bar" and "menubar" share a key.
 /// "+" and "#" stay, so C, C++ and C# stay three tags.
+/// The newest repos by date added, ties in list order: what
+/// `sorted { $0.addedDate > $1.addedDate }.prefix(count)` gave, with each date
+/// read once instead of inside the sort (review C, F8: the sidebar's Recent
+/// tags sorted the whole shelf on every redraw).
+enum NewestRepos {
+    static func prefix(_ projects: [ToolProject], _ count: Int) -> [ToolProject] {
+        let dates = projects.map(\.addedDate)
+        let order = projects.indices.sorted { a, b in
+            dates[a] != dates[b] ? dates[a] > dates[b] : a < b
+        }
+        return order.prefix(count).map { projects[$0] }
+    }
+}
+
 enum SidebarTagKey {
     static func key(for tag: String) -> String {
         String(tag.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "+" || $0 == "#" })
@@ -218,5 +248,4 @@ enum SidebarSection: String {
     case folders = "Folders"
     case categories = "Categories"
     case tags = "Tags"
-    case settings = "Settings"
 }

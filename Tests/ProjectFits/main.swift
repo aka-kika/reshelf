@@ -27,7 +27,7 @@ func candidate(_ name: String, top: Bool, _ text: String) -> FitScorer.Candidate
 func run() throws {
     // 1. README cleaning drops code, badges and link targets, keeps labels.
     let readme = """
-    # Sift ![badge](https://img.shields.io/x.svg)
+    # Sipple ![badge](https://img.shields.io/x.svg)
     Scores Mac apps. See [the docs](https://example.com/docs).
     ```swift
     let secret = codeThatShouldNotCount()
@@ -107,6 +107,13 @@ func run() throws {
     var gpl = candidate("gpl-twin", top: false, "uninstaller leftover caches preference files launch agents bundle")
     gpl.isStrongCopyleft = true
     let mit = candidate("mit-twin", top: false, "uninstaller leftover caches preference files launch agents bundle")
+    // Review C (M34): a tie on score, shelf and name is settled by the key,
+    // whatever order the repos came in.
+    let sameA = FitScorer.Scored(candidate: .init(key: "b/twin", name: "twin", isTopShelf: false, text: ""), score: 1, sharedTerms: [])
+    let sameB = FitScorer.Scored(candidate: .init(key: "a/twin", name: "twin", isTopShelf: false, text: ""), score: 1, sharedTerms: [])
+    check("a full tie is ordered by key, either way in",
+          FitScorer.ordered([sameA, sameB]).map(\.candidate.key) == ["a/twin", "b/twin"]
+          && FitScorer.ordered([sameB, sameA]).map(\.candidate.key) == ["a/twin", "b/twin"])
     let twins = FitScorer.ordered(FitScorer.score(project: project, candidates: [gpl, mit] + cands))
     let gplAt = twins.firstIndex { $0.candidate.name == "gpl-twin" } ?? -1
     let mitAt = twins.firstIndex { $0.candidate.name == "mit-twin" } ?? -1
@@ -193,25 +200,35 @@ func run() throws {
           && !f.isActive && f.signature.isEmpty)
     f.sameLanguage = true
     check("same language: match passes, ignoring case",
-          f.allows(projectLanguage: "Swift", language: "swift", isArchived: false, license: "", updated: nil, now: now))
+          f.allows(projectLanguage: "Swift", language: "swift", isArchived: false, license: "MIT", updated: nil, now: now))
     check("same language: other or unknown language left out",
-          !f.allows(projectLanguage: "Swift", language: "Rust", isArchived: false, license: "", updated: nil, now: now)
-          && !f.allows(projectLanguage: "Swift", language: "", isArchived: false, license: "", updated: nil, now: now))
+          !f.allows(projectLanguage: "Swift", language: "Rust", isArchived: false, license: "MIT", updated: nil, now: now)
+          && !f.allows(projectLanguage: "Swift", language: "", isArchived: false, license: "MIT", updated: nil, now: now))
     check("same language: her repo has none, nothing to compare",
-          f.allows(projectLanguage: "", language: "Rust", isArchived: false, license: "", updated: nil, now: now))
+          f.allows(projectLanguage: "", language: "Rust", isArchived: false, license: "MIT", updated: nil, now: now))
     f = FitFilters(hideStrongCopyleft: true)
     check("GPL and AGPL hidden, LGPL and MIT kept",
           !f.allows(projectLanguage: "", language: "", isArchived: false, license: "GPL-3.0", updated: nil, now: now)
           && !f.allows(projectLanguage: "", language: "", isArchived: false, license: "AGPL-3.0", updated: nil, now: now)
           && f.allows(projectLanguage: "", language: "", isArchived: false, license: "LGPL-3.0", updated: nil, now: now)
           && f.allows(projectLanguage: "", language: "", isArchived: false, license: "MIT", updated: nil, now: now))
+    f = FitFilters()
+    check("no clear license is never a fit, with no filter on (Kika, 29 Nov)",
+          ["", "none", "NOASSERTION", "other", " Other "].allSatisfy {
+              !f.allows(projectLanguage: "", language: "", isArchived: false, license: $0, updated: nil, now: now)
+          }
+          && f.allows(projectLanguage: "", language: "", isArchived: false, license: "Apache-2.0", updated: nil, now: now)
+          && f.allows(projectLanguage: "", language: "", isArchived: false, license: "GPL-3.0", updated: nil, now: now))
+    check("one test for no clear license (the row mark calls it too)",
+          FitFilters.hasNoClearLicense("") && FitFilters.hasNoClearLicense("NOASSERTION")
+          && !FitFilters.hasNoClearLicense("MIT") && !FitFilters.hasNoClearLicense("GPL-3.0"))
     f = FitFilters(hideArchived: true)
-    check("archived hidden", !f.allows(projectLanguage: "", language: "", isArchived: true, license: "", updated: nil, now: now))
+    check("archived hidden", !f.allows(projectLanguage: "", language: "", isArchived: true, license: "MIT", updated: nil, now: now))
     f = FitFilters(updated: .sixMonths)
     check("updated in the last 6 months: 5 months ago passes, 7 and unknown do not",
-          f.allows(projectLanguage: "", language: "", isArchived: false, license: "", updated: monthsAgo(5), now: now)
-          && !f.allows(projectLanguage: "", language: "", isArchived: false, license: "", updated: monthsAgo(7), now: now)
-          && !f.allows(projectLanguage: "", language: "", isArchived: false, license: "", updated: nil, now: now))
+          f.allows(projectLanguage: "", language: "", isArchived: false, license: "MIT", updated: monthsAgo(5), now: now)
+          && !f.allows(projectLanguage: "", language: "", isArchived: false, license: "MIT", updated: monthsAgo(7), now: now)
+          && !f.allows(projectLanguage: "", language: "", isArchived: false, license: "MIT", updated: nil, now: now))
     check("stored facts fill in: licence and push date",
           !FitFilters(updated: .threeMonths).allows(projectLanguage: "", facts: RepoFacts(pushedAt: monthsAgo(4)),
                                                     license: "", lastUpdated: nil, now: now)
@@ -245,50 +262,50 @@ func run() throws {
 
     // 6. Saved fits in the store.
     let ctx = try makeContext()
-    let shelfRow = ToolProject(name: "Cleaner", githubURL: "https://github.com/Test/Cleaner", status: .topShelf)
+    let shelfRow = ToolProject(name: "Cleaner", githubURL: "https://github.com/Test/Cleaner", status: .topShelf, license: "MIT")
     ctx.insert(shelfRow)
     try ctx.save()
-    let added = ProjectFitsService.add([("kika/Sift", "https://github.com/kika/Sift", "Scores apps")], in: ctx)
-    check("repo added to the sidebar", added.count == 1 && added[0].displayName == "Sift")
+    let added = ProjectFitsService.add([("kika/Sipple", "https://github.com/kika/Sipple", "Scores apps")], in: ctx)
+    check("repo added to the sidebar", added.count == 1 && added[0].displayName == "Sipple")
     check("adding it again does nothing",
-          ProjectFitsService.add([("KIKA/sift", "https://github.com/kika/Sift", "")], in: ctx).isEmpty)
-    let sift = added[0]
-    ProjectFitsService.applyRun(repoID: sift.id, found: [("test/cleaner", "Finds leftovers")],
-                                scores: ["test/cleaner": 0.12], matchText: "sift text",
+          ProjectFitsService.add([("KIKA/sipple", "https://github.com/kika/Sipple", "")], in: ctx).isEmpty)
+    let sipple = added[0]
+    ProjectFitsService.applyRun(repoID: sipple.id, found: [("test/cleaner", "Finds leftovers")],
+                                scores: ["test/cleaner": 0.12], matchText: "sipple text",
                                 signature: FitScorer.runSignature(limit: 15), note: "", in: ctx)
-    check("run saved with its time", sift.lastRunAt != nil && sift.previousRunAt == nil)
-    check("score, match text and signature saved", ProjectFitsService.fits(for: sift.id, in: ctx).first?.score == 0.12
-          && sift.matchText == "sift text" && sift.runSignature == FitScorer.runSignature(limit: 15))
-    check("fit saved", ProjectFitsService.fits(for: sift.id, in: ctx).map(\.repoKey) == ["test/cleaner"])
-    ProjectFitsService.setHidden(true, repoKey: "test/cleaner", repoID: sift.id, in: ctx)
-    ProjectFitsService.applyRun(repoID: sift.id, found: [("test/cleaner", "again"), ("test/other", "new")],
+    check("run saved with its time", sipple.lastRunAt != nil && sipple.previousRunAt == nil)
+    check("score, match text and signature saved", ProjectFitsService.fits(for: sipple.id, in: ctx).first?.score == 0.12
+          && sipple.matchText == "sipple text" && sipple.runSignature == FitScorer.runSignature(limit: 15))
+    check("fit saved", ProjectFitsService.fits(for: sipple.id, in: ctx).map(\.repoKey) == ["test/cleaner"])
+    ProjectFitsService.setHidden(true, repoKey: "test/cleaner", repoID: sipple.id, in: ctx)
+    ProjectFitsService.applyRun(repoID: sipple.id, found: [("test/cleaner", "again"), ("test/other", "new")],
                                 note: "", in: ctx)
-    let after = ProjectFitsService.fits(for: sift.id, in: ctx)
+    let after = ProjectFitsService.fits(for: sipple.id, in: ctx)
     check("hidden fit survives the next run hidden", after.first { $0.repoKey == "test/cleaner" }?.isHidden == true)
-    check("second run remembers the first", sift.previousRunAt != nil)
+    check("second run remembers the first", sipple.previousRunAt != nil)
     check("new fit after a re-run has the dot", after.first { $0.repoKey == "test/other" }?.isNew == true)
 
-    ProjectFitsService.setOwnSettings(own, for: sift.id, in: ctx)
-    check("own filter saved on the repo", sift.hasOwnFitSettings && FitSettings.decode(sift.fitSettingsJSON) == own)
+    ProjectFitsService.setOwnSettings(own, for: sipple.id, in: ctx)
+    check("own filter saved on the repo", sipple.hasOwnFitSettings && FitSettings.decode(sipple.fitSettingsJSON) == own)
 
     // 6b. Made room and Keep in the store.
-    ProjectFitsService.applyRun(repoID: sift.id, found: [("test/a", "a"), ("test/b", "b")],
+    ProjectFitsService.applyRun(repoID: sipple.id, found: [("test/a", "a"), ("test/b", "b")],
                                 scores: ["test/a": 0.3, "test/b": 0.2],
                                 madeRoom: [FitIncremental.Saved(key: "test/old", why: "old why", score: 0.25, isTopShelf: false)],
                                 note: "", in: ctx)
-    var nowFits = ProjectFitsService.fits(for: sift.id, in: ctx)
+    var nowFits = ProjectFitsService.fits(for: sipple.id, in: ctx)
     check("made-room fit saved as pushed off", nowFits.first { $0.repoKey == "test/old" }?.isBumped == true
           && nowFits.first { $0.repoKey == "test/old" }?.why == "old why")
-    ProjectFitsService.keep("test/old", repoID: sift.id, limit: 2, in: ctx)
-    nowFits = ProjectFitsService.fits(for: sift.id, in: ctx)
+    ProjectFitsService.keep("test/old", repoID: sipple.id, limit: 2, in: ctx)
+    nowFits = ProjectFitsService.fits(for: sipple.id, in: ctx)
     let oldFit = nowFits.first { $0.repoKey == "test/old" }
     check("Keep puts it back, pinned", oldFit?.isPinned == true && oldFit?.isBumped == false)
     check("the weakest other fit made room instead", nowFits.first { $0.repoKey == "test/b" }?.isBumped == true
           && nowFits.first { $0.repoKey == "test/a" }?.isBumped == false)
-    ProjectFitsService.setPinned(false, repoKey: "test/old", repoID: sift.id, in: ctx)
-    check("Unpin: still listed, no longer kept", ProjectFitsService.fits(for: sift.id, in: ctx)
+    ProjectFitsService.setPinned(false, repoKey: "test/old", repoID: sipple.id, in: ctx)
+    check("Unpin: still listed, no longer kept", ProjectFitsService.fits(for: sipple.id, in: ctx)
           .first { $0.repoKey == "test/old" }.map { !$0.isPinned && !$0.isBumped } == true)
-    ProjectFitsService.setPinned(true, repoKey: "test/old", repoID: sift.id, in: ctx)
+    ProjectFitsService.setPinned(true, repoKey: "test/old", repoID: sipple.id, in: ctx)
     check("ranks follow the score", nowFits.filter { !$0.isBumped && !$0.isHidden }.sorted { $0.rank < $1.rank }
           .map(\.repoKey) == ["test/a", "test/old"])
 
@@ -346,12 +363,78 @@ func run() throws {
           restored.count == 1 && ProjectFitsService.fits(for: restored[0].id, in: ctx2).contains { $0.isPinned }
           && ProjectFitsService.fits(for: restored[0].id, in: ctx2).contains { $0.isBumped })
     check("restored repo keeps its own filter", FitSettings.decode(restored[0].fitSettingsJSON) == own)
-    ProjectFitsService.setOwnSettings(nil, for: sift.id, in: ctx)
-    check("Use Main Filter clears it", !sift.hasOwnFitSettings)
+    ProjectFitsService.setOwnSettings(nil, for: sipple.id, in: ctx)
+    check("Use Main Filter clears it", !sipple.hasOwnFitSettings)
     check("merge again adds nothing", ProjectFitsService.merge(rows, in: ctx2) == 0)
 
+    // Second look 2: on an empty shelf, Remove from Sidebar's labelled backup
+    // holds only My Repos; restoring it puts the repo and its fits back and
+    // says so (it said "Nothing to restore").
+    do {
+        let lone = try makeContext()
+        let mine = MyRepo(fullName: "kika/lonely", githubURL: "https://github.com/kika/lonely", sortIndex: 0)
+        lone.insert(mine)
+        for (i, key) in ["a/one", "b/two"].enumerated() {
+            lone.insert(RepoFit(myRepoID: mine.id, repoKey: key, rank: i, why: "", isNew: false, isHidden: false))
+        }
+        try lone.save()
+        ProjectFitsService.refreshSnapshot(in: lone)   // as every service save does
+        let loneDir = backups.appendingPathComponent("lonely")
+        CatalogBackupService.backupsDirectoryOverride = loneDir
+        CatalogBackupService.myReposRestorer = { rows, context in ProjectFitsService.mergeCounting(rows, in: context) }
+        check("remove on an empty shelf writes its backup", ProjectFitsService.removeWithBackup(mine, in: lone))
+        check("the repo is gone", ProjectFitsService.repos(in: lone).isEmpty)
+        if let file = CatalogBackupService.snapshotURLs().first {
+            let result = CatalogBackupService.restore(from: file, puttingBackChanges: false, into: lone, snapshotDate: "now")
+            let back = ProjectFitsService.repos(in: lone)
+            check("restore puts the repo and its fits back", back.map(\.fullName) == ["kika/lonely"]
+                  && ProjectFitsService.fits(for: back[0].id, in: lone).count == 2)
+            check("the result counts them", result.myRepos == 1 && result.myRepoFits == 2)
+            let said = CatalogBackupService.restoreMessage(result)
+            check("Restore says what it did", !said.hasPrefix("Nothing") && said.contains("1 of your repos under My Repos with 2 fits"))
+        } else { check("labelled backup on disk", false) }
+        check("the preview names them", CatalogBackupService.restorePreview(missing: 0, changed: 0, myRepos: 1, myRepoFits: 2,
+              puttingBackChanges: false).hasPrefix("No shelf repo is missing; puts back 1 of your repos under My Repos with 2 fits."))
+        CatalogBackupService.backupsDirectoryOverride = backups
+    }
+
     // 9. Remove from Sidebar removes the fits, never the shelf repo.
-    ProjectFitsService.remove(sift, in: ctx)
+    // Review C (M6): the word-count cache gives the same scores, also when
+    // some texts changed between the passes (as the shortlist's READMEs do).
+    do {
+        var cands = (0..<60).map { i in
+            FitScorer.Candidate(key: "o/r\(i)", name: "r\(i)", isTopShelf: i % 9 == 0,
+                                text: "tool \(i % 7) cleaner leftovers swift app number\(i % 13) mac disk",
+                                isStrongCopyleft: i % 11 == 0)
+        }
+        let project = "Mac disk cleaner that finds app leftovers, written in Swift"
+        let others = ["Image library with tags", "notes app"]
+        let cache = FitScorer.TermCountCache()
+        func same(_ a: [FitScorer.Scored], _ b: [FitScorer.Scored]) -> Bool {
+            // Within rounding: sums over a dictionary run in a per-process
+            // order, so the last bit can differ (it did before the cache too).
+            a.count == b.count && zip(a, b).allSatisfy { $0.candidate.key == $1.candidate.key
+                && abs($0.score - $1.score) < 1e-12 && Set($0.sharedTerms) == Set($1.sharedTerms)
+                && $0.breadth == $1.breadth }
+        }
+        let firstOK = same(FitScorer.score(project: project, others: others, candidates: cands, cache: cache),
+                           FitScorer.score(project: project, others: others, candidates: cands))
+        cands[3].text += " uninstaller readme text"
+        cands[40].text = "something else entirely"
+        let secondOK = same(FitScorer.score(project: project, others: others, candidates: cands, cache: cache),
+                            FitScorer.score(project: project, others: others, candidates: cands))
+        check("cached word counts give the same scores, both passes", firstOK && secondOK)
+    }
+    // Review C (F9): the name table gives what first(where:) gave, row by row.
+    let named = [ToolProject(name: "First", githubURL: "https://github.com/Dup/Repo"),
+                 ToolProject(name: "Second", githubURL: "https://github.com/dup/repo.git"),
+                 ToolProject(name: "Other", githubURL: "https://github.com/x/y")]
+    let table = FitNames.byKey(named)
+    let keys = ["dup/repo", "x/y", "not/here"]
+    check("one name table equals the row-by-row lookup", keys.allSatisfy { key in
+        (table[key] ?? key) == (named.first { GitHubRepositoryURL.dedupKey(for: $0.githubURL) == key }?.name ?? key)
+    })
+    ProjectFitsService.remove(sipple, in: ctx)
     check("repo and fits gone", ProjectFitsService.repos(in: ctx).isEmpty
           && ((try? ctx.fetch(FetchDescriptor<RepoFit>())) ?? []).isEmpty)
     check("shelf repo untouched", ((try? ctx.fetch(FetchDescriptor<ToolProject>())) ?? []).count == 1)

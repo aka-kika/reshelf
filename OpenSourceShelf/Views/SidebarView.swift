@@ -6,11 +6,7 @@ private struct SidebarFilterCounts {
     private var counts: [SidebarItem: Int] = [:]
 
     init(projects: [ToolProject]) {
-        var map: [SidebarItem: Int] = [:]
-        for item in SidebarItem.sidebarCatalogItems {
-            map[item] = projects.filter { item.matchesCatalogFilter($0) }.count
-        }
-        counts = map
+        counts = SidebarItem.catalogCounts(projects)
     }
 
     func count(for item: SidebarItem) -> Int {
@@ -63,7 +59,7 @@ struct SidebarView: View {
                     limit: FitScorer.limitChoices.contains(fitsLimit) ? fitsLimit : FitScorer.defaultLimit)
     }
 
-    /// Settings > General > Sidebar: section order and hidden ones.
+    /// Settings > Layout: section order and hidden ones.
     @AppStorage(SidebarLayout.storageKey) private var sidebarLayoutJSON = ""
     private var sidebarLayout: SidebarLayout {
         sidebarLayoutJSON.isEmpty ? SidebarLayout() : SidebarLayout.current()
@@ -77,6 +73,8 @@ struct SidebarView: View {
     @State private var draftName = ""
     /// Collapsed/expanded per section, remembered across launches.
     @AppStorage("reshelf.sidebar.foldersExpanded") private var foldersExpanded = true
+    /// What shows under Library: All (today's sidebar) or one part.
+    @AppStorage(SidebarPart.storageKey) private var shownPart = SidebarPart.all
     @AppStorage("reshelf.sidebar.myReposExpanded") private var myReposExpanded = true
     @AppStorage("reshelf.sidebar.categoriesExpanded") private var categoriesExpanded = true
     @AppStorage("reshelf.sidebar.tagsExpanded") private var tagsExpanded = true
@@ -110,25 +108,51 @@ struct SidebarView: View {
             tags.append(picked)
         }
         let fitsByKey = myRepos.isEmpty ? [:] : FitsListModel.byKey(allProjects)
-        return VStack(spacing: 0) {
-            // Leading inset clears the traffic lights, which share this row now
-            // that the header is the title bar.
-            AlignedSplitColumnHeader(leadingInset: ShelfLayout.trafficLightHeaderInset) {
-                ReshelfBrandHeader()
+        // The foot menu offers only parts that are shown in Settings > Layout
+        // and have rows (review C9): picking an empty one showed Library alone.
+        let menuParts = sidebarLayout.visibleOrder.filter { name in
+            switch name {
+            case "My Repos": return true  // its + adds the first one
+            case "Folders": return !folders.isEmpty
+            case "Categories": return !categories.isEmpty
+            case "Tags": return !tags.isEmpty
+            default: return false
             }
+        }
+        return VStack(spacing: 0) {
+            // Only the window's buttons sit in this row; the owl lives in the
+            // foot (Kika, 29 Nov: "just the icon no text, cleaner").
+            // Its line drawn as the inspector's top line: open, 20 pt from
+            // both edges, on the same height (30 Nov).
+            AlignedSplitColumnHeader(sideInset: 20) { Color.clear }
 
             List(selection: $selection) {
-                ForEach(sidebarLayout.visibleOrder, id: \.self) { name in
+                ForEach(SidebarPart.sections(sidebarLayout.visibleOrder, showing: menuParts.contains(shownPart) ? shownPart : SidebarPart.all), id: \.self) { name in
                     sidebarSection(name, counts: counts, categories: categories, tags: tags, fitsByKey: fitsByKey)
                 }
             }
             .listStyle(.sidebar)
+            .environment(\.sidebarSelected, selection)
             .listSectionSeparator(.hidden, edges: .top)
+            .quietScrollBars()
+            // Scrolled rows stop under the top row: without this they drew on
+            // behind the traffic lights, the owl and the name (Kika, 29 Nov:
+            // "overlapping on scroll"). The system's blur over them is hidden
+            // on purpose (hideTitlebarBackdrops), so nothing covered them.
+            .clipped()
             .sidebarListBackground()
             // Top breathing room tuned so the first sidebar row aligns with the
             // first row of the main list (measured 3pt higher otherwise) while the
             // header divider stays aligned with the list/inspector dividers.
+            // "Library" on the line of the inspector's first heading
+            // (METADATA): its baseline sat 17 pt higher in the VM, 16 on her
+            // screen (29 Nov).
             .contentMargins(.top, 11, for: .scrollContent)
+            // (The sidebar List ignores a larger content margin; padding moves it.)
+            .safeAreaPadding(.top, ShelfLayout.sidebarHeadingDrop)
+            // The last row clears the foot at the end of the scroll.
+            .contentMargins(.bottom, 8, for: .scrollContent)
+
             .alert("Rename Folder", isPresented: presenting($renameTarget)) {
                 TextField("Name", text: $draftName)
                 Button("Rename") {
@@ -152,6 +176,12 @@ struct SidebarView: View {
                 draftName = folder?.name ?? ""
             }
             .onChange(of: selection) { _, new in
+                // Something picked a row in a part the menu hides (a tag from
+                // the inspector, a repo just added under My Repos, a folder or a
+                // category from a menu): the sidebar shows that part.
+                let adopted = SidebarPart.adopting(SidebarPart.part(of: new), shown: shownPart,
+                                                   visible: sidebarLayout.visibleOrder)
+                if adopted != shownPart { shownPart = adopted }
                 if new?.tagName != nil { tagsExpanded = true }
                 // A repo just added (or picked from the Shelf menu) must be
                 // visible even when the section was folded.
@@ -160,12 +190,16 @@ struct SidebarView: View {
             .alert("Delete Folder?", isPresented: presenting($deleteTarget)) {
                 Button("Delete Folder", role: .destructive) {
                     if let folder = deleteTarget {
-                        // Never leave the list filtered by a folder that no
-                        // longer exists.
-                        if selection == .folder(folder.id) {
-                            selection = .builtin(.allProjects)
-                        }
-                        if CatalogFolderService.delete(folder, in: modelContext) == nil {
+                        let folderID = folder.id
+                        var backupFails = false
+                        if CatalogFolderService.delete(folder, in: modelContext,
+                                                       backupFailed: { backupFails = true }) != nil {
+                            // Only once it is gone: a failed delete keeps the
+                            // folder, and the list stays on it (review A14).
+                            if selection == .folder(folderID) {
+                                selection = .builtin(.allProjects)
+                            }
+                        } else if backupFails {
                             let alert = NSAlert()
                             alert.alertStyle = .warning
                             alert.messageText = "Couldn't save a backup"
@@ -180,12 +214,31 @@ struct SidebarView: View {
             } message: {
                 if let folder = deleteTarget {
                     let count = CatalogFolderService.projectCount(for: folder, in: modelContext)
-                    Text("\(count) project\(count == 1 ? "" : "s") will no longer be grouped. Nothing is deleted — they keep their shelf, their clone and their notes.")
+                    Text("\(count) repo\(count == 1 ? "" : "s") will no longer be grouped. Nothing is deleted — they keep their shelf, their clone and their notes.")
                 }
             }
+
+            // Kika's pick B (29 Nov): the foot picks what shows under Library.
+            // Outside the list, so rows never scroll under it; on the list's
+            // and the inspector's foot line.
+            SidebarPartMenu(shown: $shownPart, parts: menuParts)
+                .onChange(of: shownPart) { _, part in
+                    // The list never stays on a row the sidebar no longer
+                    // shows (review W4): back to All Repos.
+                    if part != SidebarPart.all, let owner = SidebarPart.part(of: selection), owner != part {
+                        selection = .builtin(.allProjects)
+                    }
+                }
+                .onChange(of: menuParts) { _, parts in
+                    // A remembered part hidden in Settings or emptied reads
+                    // All, and says so (review W5).
+                    if shownPart != SidebarPart.all, !parts.contains(shownPart) { shownPart = SidebarPart.all }
+                }
+                .onAppear {
+                    if shownPart != SidebarPart.all, !menuParts.contains(shownPart) { shownPart = SidebarPart.all }
+                }
         }
-        // macOS 26 draws the sidebar as floating Liquid Glass with its own edge;
-        // older systems keep the flat column and the drawn hairline.
+        // The sidebar's own flat shade and the line between the columns.
         .sidebarColumnChrome()
         // The header row IS the title bar: lay the column out from the window's
         // top edge instead of below the system title-bar inset. All three columns
@@ -207,7 +260,7 @@ struct SidebarView: View {
     }
 
     /// One sidebar section by its name; the order and the hidden ones come
-    /// from Settings > General > Sidebar (`SidebarLayout`).
+    /// from Settings > Layout (`SidebarLayout`).
     @ViewBuilder
     private func sidebarSection(_ name: String, counts: SidebarFilterCounts,
                                 categories: [SidebarItem], tags: [(key: String, name: String, count: Int)],
@@ -259,7 +312,11 @@ struct SidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Section headings end 12 pt further right than the rows'
+                // counts (measured at 2x); the + sits on the counts' edge.
+                .padding(.trailing, 12)
                 .help("Add Your Repos to the Sidebar")
+                .accessibilityLabel("Add Your Repos to the Sidebar")
             }
         }
         case "Folders":
@@ -439,17 +496,18 @@ private struct TagSidebarRow: View {
     var body: some View {
         HStack {
             Image(systemName: "tag")
+                .font(.system(size: ShelfLayout.rowIconSize, weight: .light))
                 .frame(width: 20)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
             Text(name)
-                .font(.system(size: 13))
+                .font(.system(size: ShelfLayout.rowTextSize))
                 .lineLimit(1)
             Spacer()
             SidebarCount(count)
         }
         .padding(.vertical, 2)
         .tag(ShelfSelection.tag(key))
+        .sidebarRowLook(ShelfSelection.tag(key))
     }
 }
 
@@ -496,7 +554,7 @@ enum SidebarTagRanking {
             // Rank by how often a tag shows up among the newest repos; the
             // shelf-wide total breaks ties.
             var recent: [String: Int] = [:]
-            for project in projects.sorted(by: { $0.addedDate > $1.addedDate }).prefix(recentWindow) {
+            for project in NewestRepos.prefix(projects, recentWindow) {
                 for tag in Set(project.tags.map { key(for: $0) }) where totals[tag] != nil {
                     recent[tag, default: 0] += 1
                 }
@@ -549,14 +607,14 @@ private struct MyRepoSidebarRow: View {
                 .frame(width: 20)
                 .foregroundStyle(.secondary)
             Text(repo.displayName)
-                .font(.system(size: 13))
+                .font(.system(size: ShelfLayout.rowTextSize))
                 .lineLimit(1)
             Spacer()
             if repo.hasOwnFitSettings {
                 // Quiet mark: this repo has its own Fits filter.
                 Image(systemName: "line.3.horizontal.decrease")
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ShelfTheme.muted)
                     .help("Its own Fits filter")
             }
             if isRunning {
@@ -569,6 +627,7 @@ private struct MyRepoSidebarRow: View {
         .padding(.vertical, 2)
         .help(repo.fullName)
         .tag(ShelfSelection.myRepo(repo.id))
+        .sidebarRowLook(ShelfSelection.myRepo(repo.id))
     }
 }
 
@@ -582,10 +641,11 @@ private struct FolderSidebarRow: View {
     var body: some View {
         HStack {
             Image(systemName: "folder")
+                .font(.system(size: ShelfLayout.rowIconSize, weight: .light))
                 .frame(width: 20)
-                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
             Text(folder.name)
-                .font(.system(size: 13))
+                .font(.system(size: ShelfLayout.rowTextSize))
             Spacer()
             if count > 0 {
                 SidebarCount(count)
@@ -593,6 +653,7 @@ private struct FolderSidebarRow: View {
         }
         .padding(.vertical, 2)
         .tag(ShelfSelection.folder(folder.id))
+        .sidebarRowLook(ShelfSelection.folder(folder.id))
     }
 }
 
@@ -603,18 +664,22 @@ struct SidebarRow: View {
     var body: some View {
         HStack {
             if item == .reshelfed {
-                ReshelfOwlMark(size: 15)
+                ReshelfOwlMark(size: ShelfLayout.rowIconSize)
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 20)
+            } else if item == .allProjects {
+                GitLogomarkIcon(size: ShelfLayout.rowIconSize)
                     .foregroundStyle(Color.secondary)
                     .frame(width: 20)
             } else {
                 Image(systemName: item.icon)
+                    .font(.system(size: ShelfLayout.rowIconSize, weight: .light))
                     .frame(width: 20)
-                    .font(.system(size: 13))
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(item.sidebarTint ?? Color.secondary)
             }
             Text(item.title)
-                .font(.system(size: 13))
+                .font(.system(size: ShelfLayout.rowTextSize))
             Spacer()
             if let count, count > 0 {
                 SidebarCount(count)
@@ -622,6 +687,7 @@ struct SidebarRow: View {
         }
         .padding(.vertical, 2)
         .tag(ShelfSelection.builtin(item))
+        .sidebarRowLook(ShelfSelection.builtin(item))
     }
 }
 
@@ -634,7 +700,7 @@ private struct SidebarCount: View {
         Text("\(count)")
             .font(.system(size: 11))
             .monospacedDigit()
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(ShelfTheme.muted)
     }
 }
 
@@ -649,7 +715,8 @@ private struct ShowMoreTagsRow: View {
         } label: {
             Text(showsAll ? "Show less" : "Show \(hidden) more")
                 .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+                // A link, not a dimmed row (look review 3).
+                .foregroundStyle(ShelfTheme.link)
                 .padding(.leading, 28)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -664,7 +731,7 @@ extension SidebarItem {
     /// The list rows reuse it for their shelf icons.
     var sidebarTint: Color? {
         switch self {
-        case .topShelf: Color(red: 0.95, green: 0.72, blue: 0.30)
+        case .topShelf: ShelfTheme.topShelf
         case .cloned: Color(red: 0.45, green: 0.66, blue: 0.86)
         case .yardSale: Color(red: 0.86, green: 0.58, blue: 0.50)
         default: nil
@@ -673,35 +740,27 @@ extension SidebarItem {
 }
 
 private extension View {
-    /// The list keeps its own sidebar material on macOS 26 (Liquid Glass);
-    /// older systems hide it so the flat column color shows.
+    /// The Design Ops sidebar: the paper a touch deeper, flat, on every
+    /// system (colors round, 29 Nov); the list draws no material of its own.
     @ViewBuilder func sidebarListBackground() -> some View {
-        if #available(macOS 26, *) {
-            self
-        } else {
-            self.scrollContentBackground(.hidden)
-        }
+        self.scrollContentBackground(.hidden)
     }
 
     @ViewBuilder func sidebarColumnChrome() -> some View {
-        if #available(macOS 26, *) {
-            self
-        } else {
-            // NavigationSplitView's own divider is zero-width here, so draw the
-            // same 1px hairline the inspector's ResizeDivider uses.
-            self
-                .background(Color(nsColor: .windowBackgroundColor))
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(Color(nsColor: .separatorColor))
-                        .frame(width: 1)
-                        .ignoresSafeArea()
-                }
-        }
+        // NavigationSplitView's own divider is zero-width, so draw the line
+        // between the columns in the theme's line color.
+        self
+            .background(ShelfTheme.side.ignoresSafeArea())
+            .overlay(alignment: .trailing) {
+                Rectangle()
+                    .fill(ShelfTheme.line)
+                    .frame(width: 1)
+                    .ignoresSafeArea()
+            }
     }
 }
 
-/// "Finding fits: 3 of 11 · kartina" with Stop, while New Fits or Analyze All
+/// "Finding fits: 3 of 11 · inkblock" with Stop, while New Fits or Analyze All
 /// Fits runs for every repo under My Repos.
 private struct FitsBatchRow: View {
     let batch: ProjectFitsRunner.Batch
@@ -722,5 +781,97 @@ private struct FitsBatchRow: View {
         }
         .padding(.leading, 4)
         .selectionDisabled()
+    }
+}
+
+/// The sidebar's current selection, for the rows to draw their own look.
+private struct SidebarSelectedKey: EnvironmentKey {
+    static let defaultValue: ShelfSelection? = nil
+}
+
+extension EnvironmentValues {
+    var sidebarSelected: ShelfSelection? {
+        get { self[SidebarSelectedKey.self] }
+        set { self[SidebarSelectedKey.self] = newValue }
+    }
+}
+
+/// The Design Ops selected row: a soft accent tint (0.18) and the label in
+/// the link blue, instead of the system's solid fill with white text, which
+/// read poorly on the soft blue (colors round, 29 Nov). The system's own
+/// highlight is turned off in MainWindowChromeConfigurator.
+private struct SidebarRowLook: ViewModifier {
+    let tag: ShelfSelection
+    @Environment(\.sidebarSelected) private var selected
+
+    func body(content: Content) -> some View {
+        let isSelected = selected == tag
+        content
+            .foregroundStyle(isSelected ? ShelfTheme.selectedLabel : ShelfTheme.text)
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isSelected ? ShelfTheme.accent.opacity(0.18) : .clear)
+                    .padding(.horizontal, 10)
+            )
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+extension View {
+    func sidebarRowLook(_ tag: ShelfSelection) -> some View {
+        modifier(SidebarRowLook(tag: tag))
+    }
+}
+
+/// The sidebar's foot: the owl, the shown part's name ("All" too), the
+/// up-down mark, as a menu. A sidebar row's height and inset, over the open foot line (the
+/// Design Ops space switch).
+private struct SidebarPartMenu: View {
+    @Binding var shown: String
+    let parts: [String]
+    @State private var isHovering = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ColumnHairline(inset: ShelfLayout.splitColumnHeaderHorizontalPadding)
+            Menu {
+                Picker("Show in the sidebar", selection: $shown) {
+                    Text("All").tag(SidebarPart.all)
+                    Divider()
+                    ForEach(parts, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 8) {
+                    ReshelfOwlMark(size: 16)
+                        .foregroundStyle(.secondary)
+                    // Always names what is shown, All too (Kika, 30 Nov:
+                    // "write all that it show all").
+                    Text(parts.contains(shown) ? shown : SidebarPart.all)
+                        .font(.system(size: ShelfLayout.rowTextSize))
+                        .foregroundStyle(ShelfTheme.text)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(ShelfTheme.muted)
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(ShelfTheme.ink.opacity(isHovering ? 0.05 : 0))
+                )
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .padding(.horizontal, 10)
+            .frame(height: ShelfLayout.columnFootHeight)
+            .headerIconHover($isHovering)
+            .help("reshelf: what the sidebar shows")
+            .accessibilityLabel("Sidebar shows: \(shown == SidebarPart.all ? "All" : shown)")
+        }
     }
 }

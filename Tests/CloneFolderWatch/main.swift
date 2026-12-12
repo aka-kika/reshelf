@@ -1,5 +1,13 @@
 import Foundation
 
+// Never the real ~/reshelf/repos (second look 3): any clone-index read in
+// this group scans a temporary folder. The argument domain is volatile.
+let testCloneRoot = URL(fileURLWithPath: NSTemporaryDirectory())
+    .appendingPathComponent("reshelf-test-clones-\(UUID().uuidString)")
+try! FileManager.default.createDirectory(at: testCloneRoot, withIntermediateDirectories: true)
+UserDefaults.standard.setVolatileDomain([CloneLocation.storageKey: testCloneRoot.path],
+                                        forName: UserDefaults.argumentDomain)
+
 var failures = 0
 func check(_ name: String, _ ok: Bool) {
     print((ok ? "PASS: " : "FAIL: ") + name)

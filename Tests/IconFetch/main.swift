@@ -76,5 +76,20 @@ log.clear(owner: "Octocat")
 check("a success clears it", log.shouldTry(owner: "octocat", now: t0.addingTimeInterval(60)))
 defaults.removePersistentDomain(forName: suite)
 
+// Review A17: one download per owner, at most `limit` at once.
+var queue = IconQueue(limit: 2)
+let r1 = UUID(), r2 = UUID(), r3 = UUID(), r4 = UUID(), r5 = UUID()
+check("first owner starts", queue.add(r1, owner: "Apple") == ["apple"])
+check("same owner, other case: no second download", queue.add(r2, owner: "apple").isEmpty)
+check("second owner starts", queue.add(r3, owner: "octocat") == ["octocat"])
+check("third owner waits at the limit", queue.add(r4, owner: "zed").isEmpty && queue.running.count == 2)
+check("the same repo twice is one entry", queue.add(r1, owner: "apple").isEmpty)
+let done = queue.finish(owner: "APPLE")
+check("one download covers both repos of the owner", Set(done.projects) == [r1, r2])
+check("the waiting owner starts when one ends", done.start == ["zed"])
+check("the link's spelling is kept for the URL", queue.owner(for: "zed") == "zed")
+_ = queue.add(r5, owner: "Apple")
+check("an owner can be fetched again later", queue.waiting["apple"] == [r5])
+
 if failures > 0 { print("\(failures) failed"); exit(1) }
 print("IconFetch: all passed")

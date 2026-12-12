@@ -11,7 +11,7 @@ import SwiftData
 /// saves (which also backs up) and removes what it applied. A line for a repo
 /// that is not on the shelf stays in the file until it is.
 enum UsedInbox {
-    struct Entry: Codable, Equatable {
+    struct Entry: Codable, Equatable, Hashable {
         var repo: String
         var project: String
         var what: String?
@@ -27,15 +27,33 @@ enum UsedInbox {
             .appendingPathComponent("used-inbox.jsonl")
     }
 
-    /// One entry per readable line; blank or broken lines are skipped.
+    /// One entry per readable line; blank or broken lines are skipped here
+    /// (`drain` never deletes them: see `classify`).
     static func parse(_ text: String) -> [Entry] {
-        text.split(whereSeparator: \.isNewline).compactMap { line in
-            guard let entry = try? JSONDecoder().decode(Entry.self, from: Data(line.utf8)) else { return nil }
+        classify(text).entries
+    }
+
+    /// Splits the text into entries and the lines that could not be used
+    /// (broken JSON, a missing repo or project). Blank lines are neither.
+    static func classify(_ text: String) -> (entries: [Entry], rejected: [String]) {
+        var entries: [Entry] = []
+        var rejected: [String] = []
+        let decoder = JSONDecoder() // one per pass, not one per line (review C, M8)
+        for line in text.split(whereSeparator: \.isNewline) {
+            if line.allSatisfy(\.isWhitespace) { continue }
+            guard let entry = try? decoder.decode(Entry.self, from: Data(line.utf8)) else {
+                rejected.append(String(line))
+                continue
+            }
             let repo = entry.repo.trimmingCharacters(in: .whitespaces)
             let project = entry.project.trimmingCharacters(in: .whitespaces)
-            guard !repo.isEmpty, !project.isEmpty else { return nil }
-            return Entry(repo: repo, project: project, what: entry.what, at: entry.at)
+            guard !repo.isEmpty, !project.isEmpty else {
+                rejected.append(String(line))
+                continue
+            }
+            entries.append(Entry(repo: repo, project: project, what: entry.what, at: entry.at))
         }
+        return (entries, rejected)
     }
 
     /// One mark `apply` made, so a failed save can take back exactly that.
@@ -46,22 +64,38 @@ enum UsedInbox {
 
     /// Marks each entry's repo as used in its project (once per project, any
     /// case). Returns the marks it made and the entries whose repo is not on
-    /// the shelf.
+    /// the shelf. A repo renamed on GitHub (the line says `old-owner/name`, the
+    /// shelf now has `new-owner/name`) is found by its name when exactly one
+    /// shelf repo has that name; otherwise the line waits.
     static func apply(_ entries: [Entry], to projects: [ToolProject]) -> (marks: [Mark], unmatched: [Entry]) {
         var byKey: [String: [ToolProject]] = [:]
         for project in projects where !project.githubURL.isEmpty {
             byKey[GitHubRepositoryURL.cachedDedupKey(for: project.githubURL), default: []].append(project)
+        }
+        var byName: [String: [String]] = [:]
+        for key in byKey.keys {
+            let parts = key.split(separator: "/")
+            if parts.count == 2 { byName[String(parts[1]), default: []].append(key) }
         }
         var marks: [Mark] = []
         var unmatched: [Entry] = []
         for entry in entries {
             let link = entry.repo.contains("/") && !entry.repo.contains("://")
                 ? "https://github.com/" + entry.repo : entry.repo
-            guard let rows = byKey[GitHubRepositoryURL.dedupKey(for: link)], !rows.isEmpty else {
+            let key = GitHubRepositoryURL.dedupKey(for: link)
+            var found = byKey[key] ?? []
+            if found.isEmpty {
+                // owner/repo of a renamed repo, or a hand-written bare name.
+                let parts = key.split(separator: "/")
+                if (1...2).contains(parts.count), let same = byName[String(parts[parts.count - 1])], same.count == 1 {
+                    found = byKey[same[0]] ?? []
+                }
+            }
+            guard !found.isEmpty else {
                 unmatched.append(entry)
                 continue
             }
-            for row in rows where !row.isUsed(in: entry.project) {
+            for row in found where !row.isUsed(in: entry.project) {
                 row.usedIn.append(entry.project)
                 marks.append(Mark(project: row, name: entry.project))
             }
@@ -69,76 +103,60 @@ enum UsedInbox {
         return (marks, unmatched)
     }
 
-    /// Reads and applies the file. The file is renamed first, so a line an
-    /// agent adds meanwhile lands in a new file and is read next time; a
-    /// renamed file left by a crash is read too.
+    /// The file handling, shared with `FitsInbox` (`AgentInbox`).
+    static var inbox: AgentInbox<Entry> { AgentInbox(fileURL: fileURL, classify: classify) }
+    /// The last quiet pass, with the shelf's keys then (`AgentInbox.QuietState`).
+    nonisolated(unsafe) static var quiet: AgentInbox<Entry>.QuietState?
+    /// Times a pass read the whole catalog (tests count them).
+    nonisolated(unsafe) static var catalogReads = 0
+
+    /// Reads and applies the file (`AgentInbox.drain`): marks are applied
+    /// once per project, lines for repos not on the shelf wait, and lines
+    /// that cannot be used go to `used-inbox.rejected.jsonl`, never deleted.
     @MainActor
     @discardableResult
     static func drain(in context: ModelContext) -> Int {
-        let fm = FileManager.default
-        let inbox = fileURL
-        let folder = inbox.deletingLastPathComponent()
-        let stem = inbox.deletingPathExtension().lastPathComponent
-        if fm.fileExists(atPath: inbox.path) {
-            let reading = folder.appendingPathComponent("\(stem).\(UUID().uuidString).reading")
-            try? fm.moveItem(at: inbox, to: reading)
-        }
-        let readingFiles = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.lastPathComponent.hasPrefix(stem + ".") && $0.pathExtension == "reading" }
-        guard !readingFiles.isEmpty else { return 0 }
-
-        var entries: [Entry] = []
-        var readBytes: [URL: Int] = [:]
-        for file in readingFiles {
-            let data = (try? Data(contentsOf: file)) ?? Data()
-            readBytes[file] = data.count
-            entries += parse(String(decoding: data, as: UTF8.self))
-        }
-        let projects = (try? context.fetch(FetchDescriptor<ToolProject>())) ?? []
-        let result = apply(entries, to: projects)
-        if !result.marks.isEmpty, !CatalogSave.save(context, "the Reshelfed records") {
-            // Not saved: take back only these marks (other unsaved edits stay)
-            // and keep the files for next time.
-            for mark in result.marks {
-                if let i = mark.project.usedIn.lastIndex(of: mark.name) { mark.project.usedIn.remove(at: i) }
+        var projects: [ToolProject] = []
+        return inbox.drain(quiet: &quiet, revision: {
+            // Every link or name change and every import ends in CatalogSave;
+            // an add or a remove changes the count; unsaved edits: read.
+            guard !context.hasChanges,
+                  let count = try? context.fetchCount(FetchDescriptor<ToolProject>()) else { return nil }
+            return "\(CatalogSave.revision) \(count)"
+        }, catalog: {
+            catalogReads += 1
+            projects = (try? context.fetch(FetchDescriptor<ToolProject>())) ?? []
+            var shelf = Set<String>()
+            for project in projects where !project.githubURL.isEmpty {
+                shelf.insert(GitHubRepositoryURL.cachedDedupKey(for: project.githubURL))
             }
-            return 0
-        }
-        // An agent that opened the inbox just before the rename appends to
-        // the renamed file: lines after what was read go back to the inbox.
-        var keep = result.unmatched
-        for file in readingFiles {
-            guard let data = try? Data(contentsOf: file), let read = readBytes[file], data.count > read else { continue }
-            keep += parse(String(decoding: data.suffix(from: read), as: UTF8.self))
-        }
-        guard putBack(keep) else { return result.marks.count }
-        for file in readingFiles { try? fm.removeItem(at: file) }
-        return result.marks.count
+            return shelf
+        }, apply: { entries in
+            let result = apply(entries, to: projects)
+            if !result.marks.isEmpty, !CatalogSave.save(context, "the Reshelfed records") {
+                // Not saved: take back only these marks (other unsaved edits
+                // stay) and keep the files for next time.
+                for mark in result.marks {
+                    if let i = mark.project.usedIn.lastIndex(of: mark.name) { mark.project.usedIn.remove(at: i) }
+                }
+                return nil
+            }
+            return .init(count: result.marks.count, waiting: result.unmatched)
+        })
     }
 
-    /// Appends entries to the inbox (lines for repos not on the shelf yet).
+    /// A last line with no newline yet may be the skill still writing it
+    /// (`InboxText.finishedText`).
+    static func finishedText(_ data: Data, modified: Date?) -> (text: String, held: Bool) {
+        InboxText.finishedText(data, modified: modified)
+    }
+
     @discardableResult
-    static func putBack(_ entries: [Entry]) -> Bool {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let lines = entries.compactMap { try? encoder.encode($0) }
-            .compactMap { String(data: $0, encoding: .utf8) }
-        guard !lines.isEmpty else { return true }
-        let text = lines.joined(separator: "\n") + "\n"
-        let url = fileURL
-        do {
-            if let handle = try? FileHandle(forWritingTo: url) {
-                defer { try? handle.close() }
-                try handle.seekToEnd()
-                try handle.write(contentsOf: Data(text.utf8))
-            } else {
-                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                        withIntermediateDirectories: true)
-                try Data(text.utf8).write(to: url)
-            }
-            return true
-        } catch {
-            return false
-        }
-    }
+    static func putBack(_ entries: [Entry]) -> Bool { inbox.putBack(entries) }
+
+    /// Lines that could not be read, kept next to the inbox for her to look at.
+    static var rejectedURL: URL { inbox.rejectedURL }
+
+    @discardableResult
+    static func appendRejected(_ lines: [String]) -> Bool { inbox.appendRejected(lines) }
 }

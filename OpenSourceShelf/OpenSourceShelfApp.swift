@@ -367,8 +367,8 @@ struct OpenSourceShelfApp: App {
             return ProjectFitsService.latestSnapshot
         }
         CatalogBackupService.myReposRestorer = { rows, context in
-            guard !rows.isEmpty else { return }
-            ProjectFitsService.merge(rows, in: context)
+            guard !rows.isEmpty else { return (0, 0) }
+            return ProjectFitsService.mergeCounting(rows, in: context)
         }
         ProjectFitsService.refreshSnapshot(in: container.mainContext)
         ProjectFitsRunner.factsSource = {
@@ -462,7 +462,7 @@ struct OpenSourceShelfApp: App {
             CommandGroup(after: .sidebar) {
                 Divider()
 
-                Menu("Project List") {
+                Menu("Repo List") {
                     sidebarMenuButton(.allProjects)
                     sidebarMenuButton(.topShelf)
                     sidebarMenuButton(.collector)
@@ -480,6 +480,7 @@ struct OpenSourceShelfApp: App {
             // There is no help book; the Help menu holds What's New instead of
             // a "Help isn't available" item.
             CommandGroup(replacing: .help) {
+                GuideMenuButton()
                 Button("What's New in reshelf") {
                     NotificationCenter.default.post(name: .showWhatsNew, object: nil)
                 }
@@ -549,17 +550,23 @@ struct OpenSourceShelfApp: App {
         // Standard macOS Settings — the system's app-menu "Settings" (⌘,).
         // Only this one item: a second one doubled it (Kika, build 37).
         //
-        // One fixed size for every tab (Kika's spec: 560pt wide, no resizing
-        // per tab). A fixed frame with .contentSize also overrides an old saved
-        // window size. Tabs taller than this (Guide) scroll.
+        // One fixed size for every tab (Design Ops, Settings): SettingsView
+        // sets it; .contentSize also overrides an old saved window size.
         Settings {
             SettingsView()
-                // Each tab sets its own height (SettingsPage).
-                .frame(width: 560)
                 .preferredColorScheme(appearanceMode.colorScheme)
         }
         .windowResizability(.contentSize)
         .modelContainer(container)
+
+        // Help > reshelf Guide: the guide moved out of Settings (it was twice
+        // a Settings page). A reading window, so it may scroll.
+        Window("reshelf Guide", id: GuideView.windowID) {
+            GuideView()
+                .frame(width: 480, height: 620)
+                .preferredColorScheme(appearanceMode.colorScheme)
+        }
+        .windowResizability(.contentSize)
     }
 
     /// Native About panel — shows the app icon, name, and version automatically,
@@ -692,5 +699,13 @@ extension Notification.Name {
     /// Show the hidden fits of one of her repos (object: its UUID).
     static let showHiddenFits = Notification.Name("showHiddenFits")
     /// Hide one fit from one of her repos (object: the catalog row's UUID).
-    static let hideFit = Notification.Name("hideFit")
+}
+
+/// Help > reshelf Guide. A view, so it can reach openWindow from a menu.
+private struct GuideMenuButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("reshelf Guide") { openWindow(id: GuideView.windowID) }
+    }
 }

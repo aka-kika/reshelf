@@ -20,7 +20,8 @@ enum ProjectStatus: String, CaseIterable, Codable {
 
     var sfSymbol: String {
         switch self {
-        case .topShelf: "star.fill"
+        // Books, not a star: the star is GitHub's star count (Kika, 12 Dec).
+        case .topShelf: "books.vertical.fill"
         case .collector: "square.stack.3d.up"
         case .yardSale: "tag"
         }
@@ -31,6 +32,10 @@ enum ProjectStatus: String, CaseIterable, Codable {
 /// ⌘-click after that keeps the plain-clicked row in the batch, so the rows
 /// that look selected are the rows a batch action (and ⌘T) will use.
 enum CatalogBatchClick {
+    /// Only a Shift-click without Command reads the list order; the list
+    /// passes it only then (review C, M9).
+    static func needsOrder(command: Bool, shift: Bool) -> Bool { shift && !command }
+
     struct State: Equatable {
         var batch: Set<UUID> = []
         var anchor: UUID?

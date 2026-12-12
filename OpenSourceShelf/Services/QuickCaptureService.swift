@@ -27,6 +27,9 @@ struct GitHubRepoInfo: Codable {
         }
     }
 
+    /// The description without GitHub's emoji shortcodes (`GitHubText`).
+    var cleanDescription: String? { description.map(GitHubText.clean) }
+
     /// "18.2k" / "342": how every capture path stores the star count.
     static func formattedStars(_ count: Int) -> String {
         count >= 1000 ? String(format: "%.1fk", Double(count) / 1000.0) : "\(count)"
@@ -226,7 +229,7 @@ enum CaptureError: LocalizedError {
             if GitHubAuth.hasToken {
                 "GitHub rejected the saved token — it may be expired or revoked. Update it in Settings → Capture."
             } else {
-                "GitHub rejected the request (unauthorized). Check the repository URL."
+                "GitHub rejected the request (unauthorized). Check the repo link."
             }
         case let .forbidden(repo):
             "GitHub blocked access to “\(repo)”. It may be private or restricted."
@@ -253,7 +256,7 @@ enum CaptureError: LocalizedError {
 }
 
 /// Saves a repo handed over by another app through `reshelf://add?url=<github url>`
-/// (Undrdr Drop's "Send to reshelf" button). Same steps as Quick Capture's Save,
+/// (another app's "Send to reshelf" button). Same steps as Quick Capture's Save,
 /// without the sheet: dedupe, fetch from GitHub, classify, land in The Collector.
 @MainActor
 enum LinkCaptureService {
@@ -298,14 +301,14 @@ enum LinkCaptureService {
         let topics = info.topics ?? []
         let project = ToolProject(
             name: name,
-            shortDescription: info.description ?? "",
-            longDescription: info.description ?? "",
+            shortDescription: info.cleanDescription ?? "",
+            longDescription: info.cleanDescription ?? "",
             githubURL: WebLink.normalized(url),
             websiteURL: WebLink.normalized(info.homepage ?? ""),
             category: CategoryClassifier.classify(
                 language: info.language,
                 topics: info.topics,
-                description: info.description,
+                description: info.cleanDescription,
                 name: name
             ),
             status: .collector,

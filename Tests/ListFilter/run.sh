@@ -13,6 +13,8 @@ swiftc -o "$out/test" \
     "$app/Models/ProjectStatus.swift" \
     "$app/Services/Ingestion/GitHubRepositoryURL.swift" \
     "$app/Services/ProjectFits/FitScorer.swift" \
+    "$app/Services/LicenseTable.swift" \
+    "$app/Services/LicenseGroup.swift" \
     "$app/Services/ListFilter.swift" \
     "$here/main.swift" 2>&1 | grep -v "warning:" || true
 [ -x "$out/test" ] || { echo "FAIL: build"; exit 1; }

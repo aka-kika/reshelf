@@ -328,12 +328,21 @@ final class ProjectFitsRunner: ObservableObject {
         guard !inputs.isEmpty else { throw RunError.emptyShelf }
         let name = fullName.split(separator: "/").last.map(String.init) ?? fullName
 
-        // Her repo's language, once (Settings > Fits > Same language).
+        // Her repo's language (Settings > Fits > Same language): read when
+        // none is saved, and again on every whole-shelf run with Same language
+        // on, so a repo whose main language changed on GitHub is not matched
+        // against the old one forever (review C, M32). New Fits keeps the
+        // saved one, so its list compares with the last run. A failed read
+        // keeps the saved language.
         var language = projectLanguage
         var readLanguage = ""
-        if language.isEmpty, incremental == nil || filters.sameLanguage {
-            readLanguage = (try? await ProjectFitsGitHub.language(fullName: fullName)) ?? ""
-            language = readLanguage
+        let readAgain = incremental == nil && filters.sameLanguage
+        if readAgain || (language.isEmpty && (incremental == nil || filters.sameLanguage)) {
+            let read = (try? await ProjectFitsGitHub.language(fullName: fullName)) ?? ""
+            if !read.isEmpty || language.isEmpty {
+                readLanguage = read
+                language = read
+            }
         }
         // Settings > Fits: only repos that pass take part (and stay listed).
         let onShelf = Set(inputs.filter {
@@ -397,7 +406,9 @@ final class ProjectFitsRunner: ObservableObject {
             return FitScorer.Candidate(key: input.key, name: input.name, isTopShelf: input.isTopShelf, text: text,
                                        isStrongCopyleft: FitFilters.isStrongCopyleft(license))
         }
-        let first = FitScorer.ordered(FitScorer.score(project: projectText, others: ownTexts, candidates: candidates))
+        let termCache = FitScorer.TermCountCache()
+        let first = FitScorer.ordered(FitScorer.score(project: projectText, others: ownTexts, candidates: candidates,
+                                                      cache: termCache))
             .filter {
                 onShelf.contains($0.candidate.key) && !hidden.contains($0.candidate.key)
                     && (incremental?.changed.contains($0.candidate.key) ?? true)
@@ -429,7 +440,7 @@ final class ProjectFitsRunner: ObservableObject {
         // Second pass over the whole shelf (so word weights stay the same),
         // keeping only the ones that were read again.
         let shortSet = Set(shortlist)
-        let second = FitScorer.score(project: projectText, others: ownTexts, candidates: candidates)
+        let second = FitScorer.score(project: projectText, others: ownTexts, candidates: candidates, cache: termCache)
             .filter { shortSet.contains($0.candidate.key) }
         // Every real fit first; the limit (and kept ones) decide below.
         let picked = FitScorer.pick(second, hidden: hidden, limit: .max)

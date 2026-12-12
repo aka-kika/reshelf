@@ -10,6 +10,9 @@ xcuserdata/
 *.dSYM.zip
 *.dSYM
 
+# Private overlay: Kika's own builds only, never in git (scripts/release.sh)
+/Private/
+
 # Local session / tooling
 .handoff/
 .cursor/

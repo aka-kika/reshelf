@@ -1,0 +1,64 @@
+MIT
+mit
+Expat
+X11
+NCSA
+Apache-2.0
+Apache License 2.0
+BSD-3-Clause
+BSD-2-Clause
+0BSD
+ISC
+Zlib
+BSL-1.0
+Boost Software License 1.0
+PostgreSQL
+WTFPL
+Unlicense
+The Unlicense
+CC0-1.0
+CC-BY-4.0
+CC-BY-SA-4.0
+GPL-3.0
+GPL-2.0-only
+GNU General Public License v3.0
+GPL-2.0 WITH Classpath-exception-2.0
+AGPL-3.0
+GNU Affero General Public License v3.0
+LGPL-3.0
+GNU Lesser General Public License v2.1
+MPL-2.0
+Mozilla Public License 2.0
+EPL-2.0
+EUPL-1.2
+BUSL-1.1
+Business Source License 1.1
+BSL 1.1
+SSPL-1.0
+Elastic-2.0
+PolyForm-Noncommercial-1.0.0
+CC-BY-NC-4.0
+CC-BY-NC-ND-4.0
+CC-BY-ND-4.0
+MIT with Commons Clause
+Apache-2.0 WITH Commons-Clause
+MIT AND GPL-3.0
+MIT OR Apache-2.0
+MIT OR GPL-3.0
+Artistic-2.0
+MS-PL
+OFL-1.1
+UPL-1.0
+Python-2.0
+Proprietary
+NOASSERTION
+other
+none
+
+GPL-3.0-only OR MIT
+Apache-2.0 OR MIT
+(GPL-2.0 OR MIT)
+GPL-3.0 or later
+GPL v2 or any later version
+LGPL-2.1 OR GPL-3.0
+BUSL-1.1 OR GPL-3.0

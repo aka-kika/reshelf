@@ -34,7 +34,7 @@ bash build.sh          # Debug build → .build/reshelf.app
 | What | Where |
 |------|-------|
 | Catalog (projects, settings) | `~/reshelf/catalog.store` (SwiftData, isolated) |
-| Automatic JSON backups | `~/reshelf/backups/` (last 30) |
+| Automatic JSON backups | `~/reshelf/backups/` (last 30 routine and last 40 labelled) |
 | Local clones | `~/reshelf/repos/<Category>/<repo>` (default; changeable in Settings) |
 | GitHub metadata (small SQLite file, GRDB) | `~/reshelf/database/opensource-shelf.sqlite` |
 
@@ -53,6 +53,13 @@ in `OpenSourceShelf.xcodeproj/project.pbxproj`, each with a unique 24-hex ID:
 The easiest path is to **add the file in Xcode** (which does this for you), then
 commit the resulting `project.pbxproj` diff. If you edit the pbxproj by hand,
 build before committing to confirm it links.
+
+## The app icon
+
+`OpenSourceShelf/AppIcon.png` (1024 x 1024) is the source of the icon. The
+`AppIcon.icns` the app ships is made from it (an `AppIcon.iconset` of its sizes,
+then `iconutil -c icns`), and the owl mark in the sidebar was drawn from it.
+To change the icon, change the PNG, then make the `.icns` again.
 
 ## Branches and PRs
 

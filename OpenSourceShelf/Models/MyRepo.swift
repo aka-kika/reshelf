@@ -4,8 +4,8 @@ import SwiftData
 /// One of Kika's own GitHub repos, added to the sidebar's My Repos section so
 /// reshelf can show which shelf repos fit it (Project fits, 10 Nov).
 ///
-/// Fits are found when she adds the repo and again only when she asks (Find
-/// Fits Again). Nothing runs on open or in the background.
+/// Fits are found when she adds the repo and again only when she asks (New
+/// Fits, Analyze All Fits). Nothing runs on open or in the background.
 @Model
 final class MyRepo {
     var id: UUID = UUID()

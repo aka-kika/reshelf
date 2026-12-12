@@ -23,8 +23,11 @@ swiftc -o "$out/test" \
     "$app/Services/DuplicateMerge.swift" \
     "$app/Services/CatalogSave.swift" \
     "$app/Services/ProjectFits/FitScorer.swift" \
+    "$app/Services/LicenseTable.swift" \
+    "$app/Services/LicenseGroup.swift" \
     "$app/Services/ProjectFits/ProjectFitsService.swift" \
     "$app/Services/UsedInbox.swift" \
+    "$app/Services/AgentInbox.swift" \
     "$here/main.swift" 2>&1 | grep -v "warning:" || true
 [ -x "$out/test" ] || { echo "FAIL: build"; exit 1; }
 "$out/test" "$out/work"

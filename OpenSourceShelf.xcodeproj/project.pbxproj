@@ -170,18 +170,11 @@
 			name = "CommandPaletteView.swift";
 			path = "OpenSourceShelf/Views/Components/CommandPaletteView.swift";
 		};
-		R9S1F001234567890ABCDEF04 /* ReshelfBrandHeader.swift */ = {
+		R9S2F001234567890ABCDEF05 /* ReshelfMarks.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
-			name = "ReshelfBrandHeader.swift";
-			path = "OpenSourceShelf/Views/Components/ReshelfBrandHeader.swift";
-			sourceTree = SOURCE_ROOT;
-		};
-		R9S2F001234567890ABCDEF05 /* ReshelfBrandImage.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			name = "ReshelfBrandImage.swift";
-			path = "OpenSourceShelf/Views/Components/ReshelfBrandImage.swift";
+			name = "ReshelfMarks.swift";
+			path = "OpenSourceShelf/Views/Components/ReshelfMarks.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		R9R2F001234567890ABCDEF09 /* AppIcon.icns */ = {
@@ -189,13 +182,6 @@
 			lastKnownFileType = image.icns;
 			name = "AppIcon.icns";
 			path = "OpenSourceShelf/AppIcon.icns";
-			sourceTree = SOURCE_ROOT;
-		};
-		R9R1F001234567890ABCDEF07 /* ReshelfBrand.png */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = image.png;
-			name = "ReshelfBrand.png";
-			path = "OpenSourceShelf/Resources/ReshelfBrand.png";
 			sourceTree = SOURCE_ROOT;
 		};
 		OWLG1F001234567890ABCDEF07 /* ReshelfOwlGlyph.png */ = {
@@ -266,6 +252,27 @@
 			lastKnownFileType = sourcecode.swift;
 			name = "CatalogImportService.swift";
 			path = "OpenSourceShelf/Services/CatalogImportService.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		SKCP1F001234567890ABCDE01 /* SkillCopyPath.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "SkillCopyPath.swift";
+			path = "OpenSourceShelf/Services/SkillCopyPath.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		AGIN1F001234567890ABCDE01 /* AgentInbox.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "AgentInbox.swift";
+			path = "OpenSourceShelf/Services/AgentInbox.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		CSRT1F001234567890ABCDE01 /* CatalogSortOrder.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "CatalogSortOrder.swift";
+			path = "OpenSourceShelf/Models/CatalogSortOrder.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		CSAV1F001234567890ABCDE01 /* CatalogSave.swift */ = {
@@ -471,6 +478,55 @@
 			path = "OpenSourceShelf/Services/FitsInbox.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		LGRP1F001234567890ABCDE01 /* LicenseGroup.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "LicenseGroup.swift";
+			path = "OpenSourceShelf/Services/LicenseGroup.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		LTAB1F001234567890ABCDE01 /* LicenseTable.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "LicenseTable.swift";
+			path = "OpenSourceShelf/Services/LicenseTable.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		GHTX1F001234567890ABCDE01 /* GitHubText.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "GitHubText.swift";
+			path = "OpenSourceShelf/Services/Ingestion/GitHubText.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		SPRT1F001234567890ABCDE01 /* SidebarPart.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "SidebarPart.swift";
+			path = "OpenSourceShelf/Models/SidebarPart.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		RSRC1F001234567890ABCDE01 /* RecentSearches.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "RecentSearches.swift";
+			path = "OpenSourceShelf/Services/RecentSearches.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		THEM1F001234567890ABCDE01 /* ShelfTheme.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "ShelfTheme.swift";
+			path = "OpenSourceShelf/Views/Components/ShelfTheme.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		ASST1F001234567890ABCDE01 /* Assets.xcassets */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder.assetcatalog;
+			name = "Assets.xcassets";
+			path = "OpenSourceShelf/Resources/Assets.xcassets";
+			sourceTree = SOURCE_ROOT;
+		};
 		07D2AD6B75DA37AAD823A7F8 /* IconFetcher.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -611,10 +667,8 @@
 				47416AA68AE688A1778CB490 /* ShelfLayout.swift */,
 				RD01F001234567890ABCDEF09 /* ResizeDivider.swift */,
 				CP01F001234567890ABCDEF10 /* CommandPaletteView.swift */,
-				R9S1F001234567890ABCDEF04 /* ReshelfBrandHeader.swift */,
-				R9S2F001234567890ABCDEF05 /* ReshelfBrandImage.swift */,
+				R9S2F001234567890ABCDEF05 /* ReshelfMarks.swift */,
 				R9R2F001234567890ABCDEF09 /* AppIcon.icns */,
-				R9R1F001234567890ABCDEF07 /* ReshelfBrand.png */,
 				OWLG1F001234567890ABCDEF07 /* ReshelfOwlGlyph.png */,
 				SK1LF001234567890ABCDE01 /* reshelf-skill */,
 				RNOT1F001234567890ABCDE01 /* release-notes */,
@@ -627,6 +681,13 @@
 				LFLT1F001234567890ABCDE01 /* ListFilter.swift */,
 				USIN1F001234567890ABCDE01 /* UsedInbox.swift */,
 				FINB1F001234567890ABCDE01 /* FitsInbox.swift */,
+				LGRP1F001234567890ABCDE01 /* LicenseGroup.swift */,
+				LTAB1F001234567890ABCDE01 /* LicenseTable.swift */,
+				GHTX1F001234567890ABCDE01 /* GitHubText.swift */,
+				SPRT1F001234567890ABCDE01 /* SidebarPart.swift */,
+				RSRC1F001234567890ABCDE01 /* RecentSearches.swift */,
+				THEM1F001234567890ABCDE01 /* ShelfTheme.swift */,
+				ASST1F001234567890ABCDE01 /* Assets.xcassets */,
 				AIP7REF01234567890ABCDEF07 /* AppleIntelligenceService.swift */,
 				237E7AA00468CB92FB2FC0A4 /* QuickCaptureService.swift */,
 				CE01F1A2B3C4D5E6F7080001 /* CatalogExportService.swift */,
@@ -643,6 +704,9 @@
 				PF1F9CCDB8530674FF3D5952 /* MyRepo.swift */,
 				DUPM1F001234567890ABCDE01 /* DuplicateMerge.swift */,
 				CSAV1F001234567890ABCDE01 /* CatalogSave.swift */,
+				CSRT1F001234567890ABCDE01 /* CatalogSortOrder.swift */,
+				AGIN1F001234567890ABCDE01 /* AgentInbox.swift */,
+				SKCP1F001234567890ABCDE01 /* SkillCopyPath.swift */,
 				F0LDER101234567890ABCD /* ShelfSelection.swift */,
 				F0LDER001234567890ABCD /* CatalogFolder.swift */,
 				LUPD00011234567890ABCD /* LastUpdatedBackfillService.swift */,
@@ -840,21 +904,13 @@
 			isa = PBXBuildFile;
 			fileRef = CP01F001234567890ABCDEF10;
 		};
-		R9S1B011234567890ABCDEF04 /* ReshelfBrandHeader.swift in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = R9S1F001234567890ABCDEF04;
-		};
-		R9S2B011234567890ABCDEF05 /* ReshelfBrandImage.swift in Sources */ = {
+		R9S2B011234567890ABCDEF05 /* ReshelfMarks.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = R9S2F001234567890ABCDEF05;
 		};
 		R9R2B011234567890ABCDEF09 /* AppIcon.icns in Resources */ = {
 			isa = PBXBuildFile;
 			fileRef = R9R2F001234567890ABCDEF09;
-		};
-		R9R1B011234567890ABCDEF07 /* ReshelfBrand.png in Resources */ = {
-			isa = PBXBuildFile;
-			fileRef = R9R1F001234567890ABCDEF07;
 		};
 		OWLG1B011234567890ABCDEF07 /* ReshelfOwlGlyph.png in Resources */ = {
 			isa = PBXBuildFile;
@@ -904,6 +960,18 @@
 			isa = PBXBuildFile;
 			fileRef = 07D2AD6B75DA37AAD823A7F8;
 		};
+		SKCP1B001234567890ABCDE01 /* SkillCopyPath.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = SKCP1F001234567890ABCDE01;
+		};
+		AGIN1B001234567890ABCDE01 /* AgentInbox.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = AGIN1F001234567890ABCDE01;
+		};
+		CSRT1B001234567890ABCDE01 /* CatalogSortOrder.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = CSRT1F001234567890ABCDE01;
+		};
 		CSAV1B001234567890ABCDE01 /* CatalogSave.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = CSAV1F001234567890ABCDE01;
@@ -931,6 +999,34 @@
 		FINB1B001234567890ABCDE01 /* FitsInbox.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = FINB1F001234567890ABCDE01;
+		};
+		LGRP1B001234567890ABCDE01 /* LicenseGroup.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = LGRP1F001234567890ABCDE01;
+		};
+		LTAB1B001234567890ABCDE01 /* LicenseTable.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = LTAB1F001234567890ABCDE01;
+		};
+		GHTX1B001234567890ABCDE01 /* GitHubText.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = GHTX1F001234567890ABCDE01;
+		};
+		SPRT1B001234567890ABCDE01 /* SidebarPart.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = SPRT1F001234567890ABCDE01;
+		};
+		RSRC1B001234567890ABCDE01 /* RecentSearches.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = RSRC1F001234567890ABCDE01;
+		};
+		THEM1B001234567890ABCDE01 /* ShelfTheme.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = THEM1F001234567890ABCDE01;
+		};
+		ASST1B001234567890ABCDE01 /* Assets.xcassets in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = ASST1F001234567890ABCDE01;
 		};
 		AIP7BUILD1234567890ABCDEF07 /* AppleIntelligenceService.swift in Sources */ = {
 			isa = PBXBuildFile;
@@ -1030,11 +1126,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				R9R2B011234567890ABCDEF09 /* AppIcon.icns in Resources */,
-				R9R1B011234567890ABCDEF07 /* ReshelfBrand.png in Resources */,
 				OWLG1B011234567890ABCDEF07 /* ReshelfOwlGlyph.png in Resources */,
 				SK1LB001234567890ABCDE02 /* reshelf-skill in Resources */,
 				RNOT1B001234567890ABCDE01 /* release-notes in Resources */,
 				SOC1B001234567890ABCDE02 /* SocialIcons in Resources */,
+				ASST1B001234567890ABCDE01 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1102,8 +1198,17 @@
 				LFLT1B001234567890ABCDE01 /* ListFilter.swift in Sources */,
 				USIN1B001234567890ABCDE01 /* UsedInbox.swift in Sources */,
 				FINB1B001234567890ABCDE01 /* FitsInbox.swift in Sources */,
+				LGRP1B001234567890ABCDE01 /* LicenseGroup.swift in Sources */,
+				LTAB1B001234567890ABCDE01 /* LicenseTable.swift in Sources */,
+				GHTX1B001234567890ABCDE01 /* GitHubText.swift in Sources */,
+				SPRT1B001234567890ABCDE01 /* SidebarPart.swift in Sources */,
+				RSRC1B001234567890ABCDE01 /* RecentSearches.swift in Sources */,
+				THEM1B001234567890ABCDE01 /* ShelfTheme.swift in Sources */,
 				DUPM1B001234567890ABCDE01 /* DuplicateMerge.swift in Sources */,
 				CSAV1B001234567890ABCDE01 /* CatalogSave.swift in Sources */,
+				CSRT1B001234567890ABCDE01 /* CatalogSortOrder.swift in Sources */,
+				AGIN1B001234567890ABCDE01 /* AgentInbox.swift in Sources */,
+				SKCP1B001234567890ABCDE01 /* SkillCopyPath.swift in Sources */,
 				WNEW1B001234567890ABCDE01 /* WhatsNew.swift in Sources */,
 				AIP7BUILD1234567890ABCDEF07,
 				233FCACEDD0C4EC0B290CF77,
@@ -1141,6 +1246,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_PREVIEWS = YES;
@@ -1162,6 +1268,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_PREVIEWS = YES;

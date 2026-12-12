@@ -15,7 +15,7 @@ struct RestoreBackupSheet: View {
     @State private var resultMessage: String?
     @State private var puttingBackChanges = false
     /// What restoring the selected snapshot would do: (missing, changed).
-    @State private var preview: (missing: Int, changed: Int)?
+    @State private var preview: (missing: Int, changed: Int, myRepos: Int, myRepoFits: Int)?
     /// True until the first list is read; reading every file happens off main.
     @State private var isLoading = true
 
@@ -68,7 +68,7 @@ struct RestoreBackupSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(displayDate(snapshot.date))
                                     .font(.system(size: 12))
-                                Text("\(snapshot.count) project\(snapshot.count == 1 ? "" : "s")"
+                                Text("\(snapshot.count) repo\(snapshot.count == 1 ? "" : "s")"
                                      + (snapshot.reason.map { " · \($0)" } ?? ""))
                                     .font(.system(size: 10))
                                     .foregroundStyle(.secondary)
@@ -123,20 +123,9 @@ struct RestoreBackupSheet: View {
 
     private var previewText: String {
         guard let preview else { return "Pick a backup." }
-        let missing = preview.missing == 0
-            ? "Nothing is missing from your catalog."
-            : "Adds back \(preview.missing) repo\(preview.missing == 1 ? "" : "s") your catalog no longer has."
-        let changed: String
-        if preview.changed == 0 {
-            changed = "No repo you still have differs from this backup."
-        } else if puttingBackChanges {
-            changed = preview.changed == 1
-                ? "Puts back 1 changed repo as it was (shelf, tags, notes, folder). Repos added since stay."
-                : "Puts back \(preview.changed) changed repos as they were (shelf, tags, notes, folder). Repos added since stay."
-        } else {
-            changed = "\(preview.changed) repo\(preview.changed == 1 ? "" : "s") changed since; turn this on to put them back."
-        }
-        return missing + " " + changed
+        return CatalogBackupService.restorePreview(missing: preview.missing, changed: preview.changed,
+                                                   myRepos: preview.myRepos, myRepoFits: preview.myRepoFits,
+                                                   puttingBackChanges: puttingBackChanges)
     }
 
     private func updatePreview() {
@@ -145,20 +134,26 @@ struct RestoreBackupSheet: View {
         // The file read and decode stay off the main thread. Comparing with
         // the catalog happens back here, where the SwiftData context lives.
         Task {
-            let decoded = await Task.detached(priority: .userInitiated) { () -> (rows: [CatalogProjectDTO], folders: [CatalogFolderDTO], recorded: Bool) in
+            let decoded = await Task.detached(priority: .userInitiated) { () -> (rows: [CatalogProjectDTO], folders: [CatalogFolderDTO], recorded: Bool, myRepos: [MyRepoDTO]) in
                 let data = (try? Data(contentsOf: url)) ?? Data()
                 let rows = (try? CatalogExportService.decode(data)) ?? []
                 let folders = (try? CatalogExportService.decodeFolders(data)) ?? []
                 let recorded = (try? CatalogExportService.didRecordFolders(data)) ?? false
-                return (rows, folders, recorded)
+                let myRepos = (try? CatalogExportService.decodeMyRepos(data)) ?? []
+                return (rows, folders, recorded, myRepos)
             }.value
             guard self.selected == url else { return }
             let plan = CatalogImportService.plan(rows: decoded.rows,
                                                  folders: decoded.folders,
                                                  recordedFolders: decoded.recorded,
                                                  sourceURL: url, context: modelContext)
+            // Her repos Restore would put back under My Repos (it adds only
+            // the ones not there; second look 2).
+            let have = Set(ProjectFitsService.repos(in: modelContext).map { $0.fullName.lowercased() })
+            let back = decoded.myRepos.filter { !have.contains($0.fullName.lowercased()) }
             preview = (plan.additions.count,
-                       CatalogImportService.changedMatches(in: plan, context: modelContext).count)
+                       CatalogImportService.changedMatches(in: plan, context: modelContext).count,
+                       back.count, back.reduce(0) { $0 + $1.fits.count })
         }
     }
 
@@ -186,16 +181,7 @@ struct RestoreBackupSheet: View {
         let date = displayDate(snapshots.first { $0.url == selected }?.date)
         let result = CatalogBackupService.restore(from: selected, puttingBackChanges: puttingBackChanges,
                                                   into: modelContext, snapshotDate: date)
-        if result.saveFailed {
-            resultMessage = "Nothing was restored: the catalog couldn't be saved. Check that the disk has free space."
-        } else if result.added == 0 && result.updated == 0 {
-            resultMessage = "Nothing to restore: your catalog already matches this backup."
-        } else {
-            var parts: [String] = []
-            if result.added > 0 { parts.append("added back \(result.added)") }
-            if result.updated > 0 { parts.append("put back \(result.updated)") }
-            resultMessage = "Done: " + parts.joined(separator: ", ") + ". The catalog as it was just before is backed up too."
-        }
+        resultMessage = CatalogBackupService.restoreMessage(result)
         AppRefreshBus.emit(.catalogStateUpdated)
         // The restore wrote a new "Before restoring…" backup: list it.
         load(keeping: selected)

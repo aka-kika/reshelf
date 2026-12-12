@@ -27,22 +27,22 @@ def run(home, *args, cwd=None, filters="{}"):
 store = os.path.join(live, "catalog.store")
 before = os.path.getmtime(store)
 out = run(live, "fits").stdout
-if "kika/Sift" not in out or "kika/Kartina" not in out:
+if "kika/Sipple" not in out or "kika/Karvel" not in out:
     fail("list names both repos: " + out)
 if "2 fit(s)" not in out:
     fail("list counts shown fits only (hidden left out): " + out)
 
 # 2. One repo: best fit first whichever shelf (round 2), the shelf named per
 #    row, why lines, NEW, license; hidden, Yard Sale and deleted out.
-r = run(live, "fits", "Sift")
+r = run(live, "fits", "Sipple")
 out = r.stdout
 if r.returncode != 0:
-    fail("fits Sift failed: " + r.stderr)
+    fail("fits Sipple failed: " + r.stderr)
 if not (0 <= out.find("- uninstally") < out.find("- Mole")):
     fail("saved fit order, not shelf order: " + out)
 if "[Top Shelf · macOS]" not in out or "[The Collector · macOS]" not in out:
     fail("shelf named on each row: " + out)
-for want in ("Mole", "why: Finds leftover files", "NEW since the run before", "GPL-3.0 - strong copyleft",
+for want in ("Mole", "why: Finds leftover files", "NEW since the run before", "GPL-3.0: share-alike",
              "note: GitHub's limit", "(1 hidden by the user"):
     if want not in out:
         fail(f"'{want}' missing: " + out)
@@ -53,15 +53,15 @@ if os.path.getmtime(store) != before:
     fail("the store was written to")
 
 # 2b. Settings > Fits filters apply to the saved list, and say how many.
-out = run(live, "fits", "Sift", filters='{"hideGPL": "1"}').stdout
+out = run(live, "fits", "Sipple", filters='{"hideGPL": "1"}').stdout
 if "- Mole" in out or "- uninstally" not in out or "1 left out by the Fits filter" not in out:
     fail("GPL filter: " + out)
 if "filter: the main one (Settings > Fits): no GPL or AGPL, at most 15" not in out:
     fail("says which filter it used: " + out)
-out = run(live, "fits", "Sift", filters='{"limit": "10"}').stdout
+out = run(live, "fits", "Sipple", filters='{"limit": "10"}').stdout
 if "at most 10" not in out:
     fail("main limit read: " + out)
-out = run(live, "fits", "Sift", filters='{"sameLanguage": "1"}').stdout
+out = run(live, "fits", "Sipple", filters='{"sameLanguage": "1"}').stdout
 if "- uninstally" in out or "2 left out" not in out:
     fail("same language with no language known for the shelf repos leaves them out: " + out)
 out = run(live, "fits", filters='{"hideGPL": "1"}').stdout
@@ -78,7 +78,7 @@ if "KEPT by the user" not in out or "- hiddenone" in out or "1 older fit(s) made
     fail("kept and made-room fits: " + out)
 
 # 3. Never-run repo says so and does not match by itself.
-out = run(live, "fits", "kartina").stdout
+out = run(live, "fits", "karvel").stdout
 if "has not run yet" not in out:
     fail("never-run repo: " + out)
 
@@ -87,13 +87,13 @@ r = run(live, "fits", "nope")
 if r.returncode == 0 or "not under My Repos" not in r.stderr:
     fail("unknown repo: " + r.stdout + r.stderr)
 
-# 5. --here inside a clone of kika/Sift (a local git folder with that origin).
-clone = os.path.join(work, "Sift")
+# 5. --here inside a clone of kika/Sipple (a local git folder with that origin).
+clone = os.path.join(work, "Sipple")
 os.makedirs(clone, exist_ok=True)
 subprocess.run(["git", "init", "-q", clone], check=True)
-subprocess.run(["git", "-C", clone, "remote", "add", "origin", "git@github.com:kika/Sift.git"], check=True)
+subprocess.run(["git", "-C", clone, "remote", "add", "origin", "git@github.com:kika/Sipple.git"], check=True)
 out = run(live, "fits", "--here", cwd=clone).stdout
-if "Fits for kika/Sift" not in out:
+if "Fits for kika/Sipple" not in out:
     fail("--here finds the repo from origin: " + out)
 other = os.path.join(work, "other")
 os.makedirs(other, exist_ok=True)
@@ -108,13 +108,13 @@ home2 = os.path.join(work, "backup-home")
 os.makedirs(os.path.join(home2, "backups"), exist_ok=True)
 json.dump({"projects": [dict(name="Mole", githubURL="https://github.com/tw93/Mole", category="CLI",
                              status="topShelf", license="MIT")],
-           "myRepos": [dict(fullName="kika/Sift", githubURL="https://github.com/kika/Sift", summary="",
+           "myRepos": [dict(fullName="kika/Sipple", githubURL="https://github.com/kika/Sipple", summary="",
                             addedAt="2026-11-10T10:00:00Z", sortIndex=0, lastRunAt="2026-11-10T18:40:00Z",
                             lastRunNote="", fits=[dict(repo="tw93/mole", name="Mole", githubURL="",
                                                        shelf="topShelf", rank=0, why="from the backup",
                                                        isNew=False, isHidden=False)])]},
           open(os.path.join(home2, "backups", "catalog-2026-11-10-184000.json"), "w"))
-out = run(home2, "fits", "Sift").stdout
+out = run(home2, "fits", "Sipple").stdout
 if "why: from the backup" not in out or "source: backup" not in out:
     fail("backup fallback: " + out)
 
@@ -122,20 +122,29 @@ if "why: from the backup" not in out or "source: backup" not in out:
 home3 = os.path.join(work, "old-home")
 os.makedirs(os.path.join(home3, "backups"), exist_ok=True)
 json.dump({"projects": []}, open(os.path.join(home3, "backups", "catalog-2026-01-01.json"), "w"))
-for args in (["fits"], ["fits", "Sift"], ["fits", "--here"]):
+for args in (["fits"], ["fits", "Sipple"], ["fits", "--here"]):
     r = run(home3, *args, cwd=clone)
     if r.returncode != 0 or "No My Repos yet" not in r.stdout or "Find Fits" not in r.stdout:
         fail(f"old catalog, {args}: " + r.stdout + r.stderr)
 
 # 8. Round 3: the UI mark and Reshelfed in show in fits and find.
-out = run(live, "fits", "Sift").stdout
+out = run(live, "fits", "Sipple").stdout
 if "UI: you like its UI - study its look first" not in out:
     fail("UI mark line in fits: " + out)
-if "ALREADY USED in Sift" not in out or "reshelfed in: Sift" not in out:
+if "ALREADY USED in Sipple" not in out or "reshelfed in: Sipple" not in out:
     fail("a fit already used in this repo is marked: " + out)
 out = run(live, "find", "--top").stdout
 if "UI: you like its UI" not in out:
     fail("UI mark line in find: " + out)
+# find --ui: only repos marked for their UI, from Top Shelf and The Collector.
+out = run(live, "find", "--ui").stdout
+if "Marked for their UI: 1 match(es)" not in out or "- Mole  [Top Shelf · macOS]" not in out:
+    fail("find --ui lists the marked repo with its shelf: " + out)
+if "uninstally" in out or "gone" in out:
+    fail("find --ui leaves out repos without the mark: " + out)
+out = run(live, "find", "--ui", "nothingmatches").stdout
+if "Marked for their UI: 0 match(es)" not in out:
+    fail("find --ui with terms filters by them: " + out)
 
 # 9. `used`: thank-you line + an inbox line, never the store; no license refused.
 proj = os.path.join(work, "Localpen")
@@ -162,8 +171,8 @@ if "Keep uninstally's copyright and license notice" not in r.stdout or "only if 
 r = run(live, "used", "uninstally", "--what", "more", cwd=proj)
 if open(os.path.join(proj, "ACKNOWLEDGEMENTS.md")).read().count("x/uninstally") != 2 or "already thanks" not in r.stdout:
     fail("second use adds no second line: " + r.stdout)
-out = run(live, "fits", "Sift").stdout
-if "reshelfed in: Sift, Localpen" not in out:
+out = run(live, "fits", "Sipple").stdout
+if "reshelfed in: Sipple, Localpen" not in out:
     fail("a pending inbox line shows before the app applies it: " + out)
 r = run(live, "used", "nolicense", "--what", "x", cwd=proj)
 if r.returncode == 0 or "must not be copied" not in r.stderr:
@@ -191,26 +200,26 @@ if os.path.getmtime(store) != before:
 before = os.path.getmtime(store)
 fits_inbox = os.path.join(live, "fits-inbox.jsonl")
 inbox_lines = lambda path: open(path).read().splitlines() if os.path.exists(path) else []
-r = run(live, "fits", "Sift", "--hide", "Mole")
+r = run(live, "fits", "Sipple", "--hide", "Mole")
 if r.returncode != 0 or "would hide" not in r.stdout or "--yes" not in r.stdout or os.path.exists(fits_inbox):
     fail("hide dry run writes nothing: " + r.stdout + r.stderr)
-r = run(live, "fits", "Sift", "--hide", "Mole", "--hide", "nope", "--yes")
-if r.returncode == 0 or "Not a fit of kika/Sift: nope" not in r.stderr or os.path.exists(fits_inbox):
+r = run(live, "fits", "Sipple", "--hide", "Mole", "--hide", "nope", "--yes")
+if r.returncode == 0 or "Not a fit of kika/Sipple: nope" not in r.stderr or os.path.exists(fits_inbox):
     fail("an unknown name stops the whole write: " + r.stdout + r.stderr)
 r = run(live, "fits", "--hide", "Mole")
 if r.returncode == 0 or os.path.exists(fits_inbox):
     fail("hide without a repo refused: " + r.stdout + r.stderr)
-r = run(live, "fits", "Sift", "--hide", "Mole", "--yes")
+r = run(live, "fits", "Sipple", "--hide", "Mole", "--yes")
 lines = [json.loads(x) for x in inbox_lines(fits_inbox)]
-if r.returncode != 0 or len(lines) != 1 or lines[0]["myRepo"] != "kika/Sift" or lines[0]["repo"] != "tw93/mole" \
+if r.returncode != 0 or len(lines) != 1 or lines[0]["myRepo"] != "kika/Sipple" or lines[0]["repo"] != "tw93/mole" \
         or lines[0]["action"] != "hide":
     fail("hide line names her repo and the fit's key: " + str(lines) + r.stdout + r.stderr)
-out = run(live, "fits", "Sift").stdout
+out = run(live, "fits", "Sipple").stdout
 if "- Mole" in out or "- uninstally" not in out or "2 hidden from this list, 1 of them by agents (waiting for the app)" not in out:
     fail("a queued hide is left out at once: " + out)
-if "1 fit(s)" not in run(live, "fits").stdout.split("kika/Kartina")[0]:
+if "1 fit(s)" not in run(live, "fits").stdout.split("kika/Karvel")[0]:
     fail("the list count leaves queued hides out")
-r = run(live, "fits", "Sift", "--hide", "mole", "--hide", "hiddenone", "--yes")
+r = run(live, "fits", "Sipple", "--hide", "mole", "--hide", "hiddenone", "--yes")
 if "already hidden, waiting for the app" not in r.stdout or "hiddenone (x/hiddenone): already hidden" not in r.stdout \
         or len(inbox_lines(fits_inbox)) != 1:
     fail("already hidden ones add no line: " + r.stdout)
@@ -238,6 +247,79 @@ if "- uninstally" in out or "- Mole" in out:
     fail("used and hidden fits left out of Mocker: " + out)
 if os.path.getmtime(store) != before:
     fail("fits --hide wrote the store")
+
+# 11. Licenses, one rule in four groups (Kika, 29 Nov; review L1-L5).
+out = run(live, "fits", "Sipple").stdout
+if "- nolicense" in out or "Repos without a clear license are left out of fits." not in out:
+    fail("a fit with no clear license is never shown, and the line says so: " + out)
+if "license: MIT: permissive" not in out or "Keep its copyright notice" not in out:
+    fail("every fit carries its license group: " + out)
+out = run(live, "find", "--collector", "oddlicense").stdout
+if "reshelf does not know this license" not in out or "author can add" in out:
+    fail("an unknown license name is read only, never guessed: " + out)
+r = run(live, "used", "oddlicense", "--what", "x", cwd=proj)
+if r.returncode == 0 or "must not be copied" not in r.stderr:
+    fail("used refuses an unknown license: " + r.stdout + r.stderr)
+r = run(live, "used", "Mole", "--what", "x", "--dry-run", cwd=proj)
+if r.returncode == 0 or "--compatible" not in r.stderr or "Nothing was recorded" not in r.stderr:
+    fail("used stops on share-alike and asks: " + r.stdout + r.stderr)
+r = run(live, "used", "Mole", "--what", "x", "--dry-run", "--compatible", cwd=proj)
+if r.returncode != 0 or "Dry run" not in r.stdout:
+    fail("used goes on for share-alike with --compatible: " + r.stdout + r.stderr)
+
+# 11b. Limited use (non-commercial, no derivatives) is refused even with --compatible.
+r = run(live, "used", "ncrepo", "--what", "x", "--compatible", cwd=proj)
+if r.returncode == 0 or "must not be copied" not in r.stderr:
+    fail("used refuses a non-commercial repo even with --compatible: " + r.stdout + r.stderr)
+
+# 12. reshelfed: the list, and stars only with --yes (gh is a fake that logs).
+fakebin = os.path.join(work, "fakebin")
+os.makedirs(fakebin, exist_ok=True)
+ghlog = os.path.join(work, "gh.log")
+with open(os.path.join(fakebin, "gh"), "w") as fh:
+    fh.write('#!/bin/bash\necho "$@" >> "%s"\n[ "$3" = "user/starred/x/uninstally" ] && exit 1\nexit 0\n' % ghlog)
+os.chmod(os.path.join(fakebin, "gh"), 0o755)
+os.environ["PATH"] = fakebin + os.pathsep + os.environ.get("PATH", "")
+os.environ["RESHELF_NO_GITHUB"] = "1"
+out = run(live, "reshelfed").stdout
+if "Sipple" not in out or "- uninstally" not in out or "license: MIT: permissive" not in out:
+    fail("reshelfed lists repos by project with the license: " + out)
+rows = json.loads(run(live, "reshelfed", "--json").stdout or "[]")
+if not any(r["repo"] == "x/uninstally" and "Sipple" in r["projects"] for r in rows):
+    fail("reshelfed --json: " + str(rows))
+r = run(live, "reshelfed", "--star", "uninstally")
+if r.returncode != 0 or "Dry run: nothing was starred" not in r.stdout or \
+        (os.path.exists(ghlog) and "PUT" in open(ghlog).read()):
+    fail("no star without --yes: " + r.stdout + r.stderr)
+r = run(live, "reshelfed", "--star", "uninstally", "--yes")
+if r.returncode != 0 or "PUT user/starred/x/uninstally" not in (open(ghlog).read() if os.path.exists(ghlog) else ""):
+    fail("--yes stars with one gh call: " + r.stdout + r.stderr)
+r = run(live, "reshelfed", "--star", "notused", "--yes")
+if r.returncode == 0 or "Nothing was starred" not in r.stderr:
+    fail("a repo that is not Reshelfed is refused: " + r.stdout + r.stderr)
+
+# 13. A failed star is reported and exits non-zero (fake gh fails the PUT).
+with open(os.path.join(fakebin, "gh"), "w") as fh:
+    fh.write('#!/bin/bash\necho "$@" >> "%s"\n[ "$3" = "PUT" ] && { echo "boom: forbidden" >&2; exit 1; }\nexit 0\n' % ghlog)
+r = run(live, "reshelfed", "--star", "uninstally", "--yes")
+if r.returncode == 0 or "not starred: boom: forbidden" not in r.stdout or "uninstally: starred" in r.stdout:
+    fail("a failed star says not starred and exits non-zero: " + r.stdout + r.stderr)
+
+# 14. A bad line and a half-written last line in both inboxes never crash a
+#     read command; the good lines still count.
+with open(inbox, "a") as fh:
+    fh.write('this is not json\n[1, 2]\n{"repo": 5, "project": null}\n'
+             '{"repo": "x/uninstally", "project": "GoodProj"}\n{"repo": "x/uninstally", "project": "Half')
+with open(fits_inbox, "a") as fh:
+    fh.write('garbage{\n"just a string"\n{"action": "hide", "myRepo": 7, "repo": []}\n'
+             '{"action": "hide", "myRepo": "kika/Sipple", "repo": "x/uninstally')
+for cmd in (["find", "uninstally"], ["fits", "kika/Sipple"], ["reshelfed"], ["reshelfed", "--json"]):
+    r = run(live, *cmd)
+    if "Traceback" in r.stderr:
+        fail(f"{cmd[0]} survives a bad inbox line: " + r.stderr)
+out = run(live, "reshelfed").stdout
+if "GoodProj" not in out or "Half" in out:
+    fail("good inbox line counts, half line does not: " + out)
 
 print("ShelfScriptFits: all passed" if failures == 0 else f"ShelfScriptFits: {failures} failed")
 sys.exit(1 if failures else 0)

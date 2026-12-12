@@ -16,12 +16,16 @@ DIST="$PROJECT_DIR/.build/dist"
 # Sparkle actually downloads) plus its release notes.
 STAGE="$PROJECT_DIR/.build/appcast-src"
 PAGES="$PROJECT_DIR/.build/pages"
-TOOLS="${SPARKLE_TOOLS:-$HOME/_KIKA_MAIN/_INFRA/tools/sparkle-2.9.4/bin}"
+# Where Sparkle's bin/ folder (generate_appcast) is unpacked on this Mac.
+TOOLS="${SPARKLE_TOOLS:?Set SPARKLE_TOOLS to the bin folder of the unpacked Sparkle release (it holds generate_appcast)}"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
   "$PROJECT_DIR/OpenSourceShelf/Info.plist")"
 
 [ -f "$DIST/reshelf-$VERSION.zip" ] || {
-  echo "✗ No ZIP for $VERSION — run scripts/release.sh first" >&2; exit 1; }
+  echo "✗ No ZIP for $VERSION — run scripts/release.sh first (a -private build is never published)" >&2; exit 1; }
+# Never publish a build that carries the private overlay; fails closed.
+bash "$PROJECT_DIR/scripts/check-public.sh" "$DIST/reshelf-$VERSION.zip" || {
+  echo "✗ Not published." >&2; exit 1; }
 [ -x "$TOOLS/generate_appcast" ] || {
   echo "✗ generate_appcast not found at $TOOLS" >&2
   echo "  Set SPARKLE_TOOLS, or unpack the Sparkle release tarball there." >&2; exit 1; }

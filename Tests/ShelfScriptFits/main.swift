@@ -17,17 +17,25 @@ for (name, link, shelf, license) in [
                               category: "macOS", status: shelf, license: license)
     // Round 3: the UI mark and Reshelfed in.
     if name == "Mole" { project.likesUI = true }
-    if name == "uninstally" { project.usedIn = ["Sift"] }
+    if name == "uninstally" { project.usedIn = ["Sipple"] }
     ctx.insert(project)
 }
 ctx.insert(ToolProject(name: "nolicense", githubURL: "https://github.com/x/nolicense", category: "CLI",
                        status: .collector, license: ""))
-let sift = MyRepo(fullName: "kika/Sift", githubURL: "https://github.com/kika/Sift", summary: "Scores Mac apps", sortIndex: 0)
-sift.lastRunAt = Date(timeIntervalSince1970: 1_762_790_400)
-sift.lastRunNote = "GitHub's limit was reached: 3 repos used saved info."
-sift.language = "Swift"
-ctx.insert(sift)
-let fresh = MyRepo(fullName: "kika/Kartina", githubURL: "https://github.com/kika/Kartina", sortIndex: 1)
+// A non-commercial, no-derivatives license: limited use, never recorded as used.
+ctx.insert(ToolProject(name: "ncrepo", githubURL: "https://github.com/x/ncrepo", category: "CLI",
+                       status: .collector, license: "CC-BY-NC-ND-4.0"))
+// A license name reshelf does not know: no clear license, by the rule.
+ctx.insert(ToolProject(name: "oddlicense", githubURL: "https://github.com/x/oddlicense", category: "CLI",
+                       status: .collector, license: "Custom-Thing-1.0"))
+let sipple = MyRepo(fullName: "kika/Sipple", githubURL: "https://github.com/kika/Sipple", summary: "Scores Mac apps", sortIndex: 0)
+sipple.lastRunAt = Date(timeIntervalSince1970: 1_762_790_400)
+sipple.lastRunNote = "GitHub's limit was reached: 3 repos used saved info."
+sipple.language = "Swift"
+ctx.insert(sipple)
+// A fit with no clear license: never shown (Kika, 29 Nov).
+ctx.insert(RepoFit(myRepoID: sipple.id, repoKey: "x/nolicense", rank: 8, why: "no license one", isNew: false, isHidden: false))
+let fresh = MyRepo(fullName: "kika/Karvel", githubURL: "https://github.com/kika/Karvel", sortIndex: 1)
 ctx.insert(fresh)
 let mocker = MyRepo(fullName: "kika/Mocker", githubURL: "https://github.com/kika/Mocker", sortIndex: 2)
 mocker.lastRunAt = Date(timeIntervalSince1970: 1_762_790_400)
@@ -45,6 +53,6 @@ for (key, rank, why, new, hidden) in [
     ("x/hiddenone", 3, "hidden by her", false, true),
     ("x/deleted", 4, "row deleted from the catalog", false, false),
 ] {
-    ctx.insert(RepoFit(myRepoID: sift.id, repoKey: key, rank: rank, why: why, isNew: new, isHidden: hidden))
+    ctx.insert(RepoFit(myRepoID: sipple.id, repoKey: key, rank: rank, why: why, isNew: new, isHidden: hidden))
 }
 try! ctx.save()

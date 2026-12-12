@@ -145,7 +145,7 @@ enum RepoInfoRefreshService {
             project.lastUpdatedDate = pushed
         }
         if project.shortDescription.trimmingCharacters(in: .whitespaces).isEmpty,
-           let description = info.description, !description.isEmpty {
+           let description = info.cleanDescription, !description.isEmpty {
             project.shortDescription = description
         }
         if project.websiteURL.trimmingCharacters(in: .whitespaces).isEmpty,

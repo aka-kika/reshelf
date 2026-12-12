@@ -23,6 +23,11 @@ defer { try? fm.removeItem(at: base) }
 UserDefaults.standard.setVolatileDomain([CloneLocation.storageKey: root.path],
                                         forName: UserDefaults.argumentDomain)
 
+// Nothing this group removes goes to the user's Trash (second look 8).
+let groupTrash = base.appendingPathComponent("group-trash")
+try fm.createDirectory(at: groupTrash, withIntermediateDirectories: true)
+CatalogCloneService.trash = { try fm.moveItem(at: $0, to: groupTrash.appendingPathComponent(UUID().uuidString)) }
+
 struct TestFailure: Error, CustomStringConvertible { let description: String }
 
 @discardableResult
@@ -377,9 +382,9 @@ await check("53d5: the async refresh fills the index and a newer invalidation wi
     let mine = try project("https://github.com/kika/myproject", category: "")
     try expect(!CatalogCloneService.isCloned(mine), "refreshed index lists an unmarked checkout")
     // A scan that began before an invalidation must not store its older result.
-    async let slow: Void = CatalogCloneService.refreshCloneIndex()
+    async let slow: Bool = CatalogCloneService.refreshCloneIndex()
     CatalogCloneService.invalidateCloneIndex()
-    await slow
+    _ = await slow
     try expect(CatalogCloneService.isCloned(tool), "lookup after a raced refresh finds nothing")
 }
 
@@ -397,6 +402,125 @@ await check("local edits: a tracked change is noticed, untracked files and a cle
     try expect(!CloneEditsStore.shared.edited.contains(tool.id), "the mark stays after the edit is undone")
     let notCloned = try project("https://github.com/kika/nowhere", category: "CLI")
     try expect(await CatalogCloneService.hasLocalEdits(for: notCloned) == nil, "a repo with no clone has an answer")
+}
+
+await check("review C: a clone, a remove and a deleted folder update the index without a full rescan") {
+    CatalogCloneService.invalidateCloneIndex()
+    let tool = try project("https://github.com/kika/tool", category: "AI Agent")
+    try expect(CatalogCloneService.isCloned(tool), "first lookup")
+    let scans = CatalogCloneService.syncScans
+    let made = try finishedClone("CLI/newone", slug: "kika/newone")
+    try markClone(made)
+    let newOne = try project("https://github.com/kika/newone", category: "CLI")
+    CatalogCloneService.noteClone("kika/newone", at: made)          // as clone() does
+    try expect(same(CatalogCloneService.existingClone(for: newOne), made), "a new clone is not listed")
+    CatalogCloneService.noteClone("kika/newone", at: nil)           // as removeClone() does
+    try expect(!CatalogCloneService.isCloned(newOne), "a removed clone is still listed")
+    CatalogCloneService.noteClone("kika/newone", at: made)
+    try fm.moveItem(at: made, to: base.appendingPathComponent("moved-away"))   // deleted in Finder
+    try expect(!CatalogCloneService.isCloned(newOne), "a deleted folder is still listed")
+    try expect(CatalogCloneService.isCloned(tool), "the other clones went missing")
+    try expect(CatalogCloneService.syncScans == scans, "a lookup scanned the whole folder on the asking thread")
+    // The background rescan agrees with the updated index.
+    await CatalogCloneService.refreshCloneIndex()
+    let fresh = CatalogCloneService.scanCloneIndex(root: root)
+    try expect(fresh["kika/newone"] == nil && fresh["kika/tool"] != nil, "a fresh scan disagrees")
+    try expect(!CatalogCloneService.isCloned(newOne) && CatalogCloneService.isCloned(tool), "index after the rescan")
+    // With no index yet, a noted clone waits for the first scan, as before.
+    CatalogCloneService.invalidateCloneIndex()
+    CatalogCloneService.noteClone("kika/ghost", at: base)
+    try expect(CatalogCloneService.scanCloneIndex(root: root)["kika/ghost"] == nil, "a note made up an index")
+}
+
+await check("second look 8: Clone and Remove Local Clone themselves update the index, no full rescan") {
+    let testTrash = base.appendingPathComponent("test-trash")
+    try fm.createDirectory(at: testTrash, withIntermediateDirectories: true)
+    CatalogCloneService.trash = { try fm.moveItem(at: $0, to: testTrash.appendingPathComponent(UUID().uuidString)) }
+    CatalogCloneService.remoteURL = { _, _ in upstream.path }
+    defer {
+        CatalogCloneService.remoteURL = { "https://github.com/\($0)/\($1)" }
+    }
+    await CatalogCloneService.refreshCloneIndex()
+    let fresh = try project("https://github.com/kika/freshclone", category: "CLI")
+    try expect(!CatalogCloneService.isCloned(fresh), "cloned before Clone")
+    let scans = CatalogCloneService.syncScans
+    let dest = try await CatalogCloneService.clone(fresh)
+    try expect(dest.path == root.appendingPathComponent("CLI/freshclone").path, "cloned to \(dest.path)")
+    try expect(CatalogCloneService.hasCloneMarker(dest), "no reshelf marker")
+    try expect(same(CatalogCloneService.existingClone(for: fresh), dest), "Clone did not list it")
+    try MainActor.assumeIsolated { try CatalogCloneService.removeClone(fresh) }
+    try expect(!fm.fileExists(atPath: dest.path), "the folder is still there")
+    try expect(((try? fm.contentsOfDirectory(atPath: testTrash.path)) ?? []).count == 1, "not in the (test) Trash")
+    try expect(!CatalogCloneService.isCloned(fresh), "Remove Local Clone left it listed")
+    try expect(CatalogCloneService.syncScans == scans, "a lookup scanned the whole folder on the asking thread")
+}
+
+await check("second look 6: a stale hit whose rescan finds the clone elsewhere redraws the rows") {
+    await CatalogCloneService.refreshCloneIndex()
+    let first = try finishedClone("CLI/healme", slug: "kika/healme")
+    try markClone(first)
+    let copy = try finishedClone("Media/healme", slug: "kika/healme")
+    try markClone(copy)
+    let heal = try project("https://github.com/kika/healme", category: "CLI")
+    CatalogCloneService.noteClone("kika/healme", at: first)
+    var redraws = 0
+    let token = NotificationCenter.default.addObserver(forName: AppRefreshBus.notificationName, object: nil,
+                                                       queue: nil) { _ in redraws += 1 }
+    defer { NotificationCenter.default.removeObserver(token) }
+    try fm.moveItem(at: first, to: base.appendingPathComponent("healme-gone"))   // deleted in Finder
+    try expect(CatalogCloneService.existingClone(for: heal) == nil, "the stale hit was returned")
+    for _ in 0..<40 where redraws == 0 { try await Task.sleep(nanoseconds: 50_000_000) }
+    try expect(redraws > 0, "the rescan found the copy, but nothing redraws")
+    try expect(same(CatalogCloneService.existingClone(for: heal), copy), "the copy is not listed")
+    // A stale hit with no copy anywhere: the index already says so, no redraw.
+    redraws = 0
+    try fm.moveItem(at: copy, to: base.appendingPathComponent("healme-copy-gone"))
+    try expect(CatalogCloneService.existingClone(for: heal) == nil, "the stale copy was returned")
+    try await Task.sleep(nanoseconds: 500_000_000)
+    try expect(redraws == 0, "a redraw with nothing new")
+}
+
+await check("review C: a return to the app redraws only when the clones changed") {
+    _ = CatalogCloneService.scanCloneIndex(root: root)
+    await CatalogCloneService.refreshCloneIndex()
+    try expect(await CatalogCloneService.refreshCloneIndex() == false, "nothing changed, yet a redraw")
+    let appeared = try finishedClone("CLI/appeared", slug: "kika/appeared")
+    try markClone(appeared)
+    try expect(await CatalogCloneService.refreshCloneIndex() == true, "a clone made outside reshelf, no redraw")
+    try expect(await CatalogCloneService.refreshCloneIndex() == false, "the second return redraws again")
+    try fm.moveItem(at: appeared, to: base.appendingPathComponent("appeared-gone"))
+    try expect(await CatalogCloneService.refreshCloneIndex() == true, "a clone removed outside reshelf, no redraw")
+}
+
+await check("review C: flat clones are still tidied into their category, after one folder read") {
+    let flatRoot = base.appendingPathComponent("flat-root")
+    try fm.createDirectory(at: flatRoot, withIntermediateDirectories: true)
+    func flatClone(_ name: String, slug: String) throws -> URL {
+        let dir = flatRoot.appendingPathComponent(name)
+        try git(["clone", "-q", upstream.path, dir.path], in: base)
+        try git(["remote", "set-url", "origin", "https://github.com/\(slug).git"], in: dir)
+        return dir
+    }
+    try flatClone("alpha", slug: "kika/alpha")
+    try flatClone("kika-beta", slug: "kika/beta")
+    try flatClone("gamma", slug: "someone/else")           // not this repo: stays
+    let alpha = try project("https://github.com/kika/alpha", category: "CLI")
+    let beta = try project("https://github.com/kika/beta", category: "Media")
+    let gamma = try project("https://github.com/kika/gamma", category: "CLI")
+    let none = try project("https://github.com/kika/nowhere", category: "CLI")
+    let moved = CatalogCloneService.migrateFlatClones([alpha, beta, gamma, none], root: flatRoot)
+    try expect(moved == 2, "moved \(moved), not 2")
+    try expect(fm.fileExists(atPath: flatRoot.appendingPathComponent("CLI/alpha/.git").path), "alpha not in CLI")
+    try expect(fm.fileExists(atPath: flatRoot.appendingPathComponent("Media/kika-beta/.git").path), "owner-repo name not in Media")
+    try expect(fm.fileExists(atPath: flatRoot.appendingPathComponent("gamma/.git").path), "another repo's checkout moved")
+    try expect(CatalogCloneService.migrateFlatClones([alpha, beta], root: flatRoot) == 0, "a second launch moves again")
+    try expect(CatalogCloneService.migrateFlatClones([alpha], root: base.appendingPathComponent("no-such")) == 0, "a missing folder")
+    // Second look 4: a folder named in another case was found before (APFS
+    // ignores case), so it still is.
+    try flatClone("Delta", slug: "kika/delta")
+    let delta = try project("https://github.com/kika/delta", category: "CLI")
+    try expect(CatalogCloneService.migrateFlatClones([delta], root: flatRoot) == 1, "a folder named in another case was skipped")
+    try expect(fm.fileExists(atPath: flatRoot.appendingPathComponent("CLI/delta/.git").path), "Delta not in CLI")
 }
 
 if failures > 0 {

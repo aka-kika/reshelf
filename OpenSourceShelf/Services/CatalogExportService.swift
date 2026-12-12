@@ -258,7 +258,7 @@ struct RepoFitDTO: Codable, Equatable {
 struct SidebarLayout: Codable, Equatable {
     /// The same names as `SidebarSection` (raw values).
     static let sections = ["Library", "My Repos", "Folders", "Categories", "Tags"]
-    /// Library holds All Projects and the shelves: it can move, not hide.
+    /// Library holds All Repos and the shelves: it can move, not hide.
     static let alwaysShown: Set<String> = ["Library"]
     static let storageKey = "reshelf.sidebar.layout"
 
@@ -302,8 +302,13 @@ struct SidebarLayout: Codable, Equatable {
 
     /// Restore and Import: puts a file's layout back when it has one.
     static func applyIfPresent(_ data: Data, to defaults: UserDefaults = .standard) {
-        guard let snapshot = try? CatalogExportService.makeDecoder().decode(CatalogSnapshotDTO.self, from: data),
-              let layout = snapshot.sidebarLayout else { return }
+        guard let snapshot = try? CatalogExportService.makeDecoder().decode(CatalogSnapshotDTO.self, from: data) else { return }
+        applyIfPresent(snapshot, to: defaults)
+    }
+
+    /// The same, for a file already decoded.
+    static func applyIfPresent(_ snapshot: CatalogSnapshotDTO, to defaults: UserDefaults = .standard) {
+        guard let layout = snapshot.sidebarLayout else { return }
         layout.save(defaults)
     }
 }

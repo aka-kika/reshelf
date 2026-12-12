@@ -11,6 +11,6 @@ rm -f "$out/test"
 # is compiled; the rest of the file needs the whole app.
 sed -n '1,/^enum QuickCaptureService/p' "$app/Services/QuickCaptureService.swift" | sed '$d' > "$out/GitHubRepoInfo.swift"
 grep -q "licenseToStore" "$out/GitHubRepoInfo.swift" || { echo "FAIL: license rule not found"; exit 1; }
-swiftc -o "$out/test" "$out/GitHubRepoInfo.swift" "$here/main.swift" 2>&1 | grep -v "warning:" || true
+swiftc -o "$out/test" "$out/GitHubRepoInfo.swift" "$app/Services/Ingestion/GitHubText.swift" "$here/main.swift" 2>&1 | grep -v "warning:" || true
 [ -x "$out/test" ] || { echo "FAIL: build"; exit 1; }
 "$out/test"

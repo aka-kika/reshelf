@@ -11,8 +11,12 @@ import Combine
 enum CloneLocation {
     static let storageKey = "reshelf.cloneRootPath"
 
+    /// Tests only: a temporary folder that stands in for ~/reshelf/repos.
+    nonisolated(unsafe) static var defaultRootOverride: URL?
+
     static var defaultRootURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
+        if let defaultRootOverride { return defaultRootOverride }
+        return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("reshelf", isDirectory: true)
             .appendingPathComponent("repos", isDirectory: true)
     }
@@ -61,7 +65,7 @@ enum CatalogCloneService {
         var errorDescription: String? {
             switch self {
             case .invalidURL:
-                return "This project doesn't have a valid GitHub URL to clone."
+                return "This repo doesn't have a valid GitHub URL to clone."
             case let .folderInUse(path):
                 return "A non-git folder already exists at \(path)."
             case .alreadyCloning:
@@ -80,7 +84,8 @@ enum CatalogCloneService {
     /// Cached map of `owner/repo` (lowercased) → clone folder. Built by one scan of
     /// the clone tree; lookups are O(1). `isCloned`/`existingClone` are called per
     /// row on every list re-render, so scanning the filesystem each time made
-    /// clicking sluggish — this cache fixes that. Invalidated on clone/migrate.
+    /// clicking sluggish — this cache fixes that. A clone or a remove updates
+    /// its one entry (`noteClone`); a migration or a folder change invalidates.
     private static var cloneIndexCache: [String: URL]?
     private static let cloneIndexLock = NSLock()
     /// Bumped by every invalidation, so a background scan that started before
@@ -89,12 +94,15 @@ enum CatalogCloneService {
 
     /// Rescans the clone folder off the main thread (it can be a slow network
     /// drive), then swaps the result in. Badges keep using the old index until
-    /// the swap.
-    static func refreshCloneIndex() async {
+    /// the swap. Returns whether the index may have changed (false only when
+    /// the scan found exactly what was cached), so a return to the app
+    /// redraws only when something on disk did (review C, M2 F1).
+    @discardableResult
+    static func refreshCloneIndex() async -> Bool {
         let root = CloneLocation.rootURL
         let generation = currentCloneIndexGeneration()
         let index = await Task.detached(priority: .utility) { scanCloneIndex(root: root) }.value
-        storeCloneIndex(index, ifGeneration: generation)
+        return storeCloneIndex(index, ifGeneration: generation)
     }
 
     // Plain functions, because a lock cannot be held across an await.
@@ -104,10 +112,13 @@ enum CatalogCloneService {
         return cloneIndexGeneration
     }
 
-    private static func storeCloneIndex(_ index: [String: URL], ifGeneration generation: Int) {
+    private static func storeCloneIndex(_ index: [String: URL], ifGeneration generation: Int) -> Bool {
         cloneIndexLock.lock()
         defer { cloneIndexLock.unlock() }
-        if cloneIndexGeneration == generation { cloneIndexCache = index }
+        guard cloneIndexGeneration == generation else { return true }
+        let changed = cloneIndexCache != index
+        cloneIndexCache = index
+        return changed
     }
 
     /// Drop the cached clone index so the next lookup rescans (after a new clone,
@@ -119,10 +130,27 @@ enum CatalogCloneService {
         cloneIndexLock.unlock()
     }
 
+    /// Records one clone made (`dir`) or removed (nil) in the cached index,
+    /// so the next lookup does not scan the whole clone folder on the main
+    /// thread (review C, M1 F7 D-P2: about 200 ms at 2,000 clones, after every
+    /// clone and remove). With no index yet, the next lookup scans as before.
+    /// Bumps the generation, so a background scan that began before this
+    /// change does not store a result without it.
+    static func noteClone(_ slug: String, at dir: URL?) {
+        cloneIndexLock.lock()
+        defer { cloneIndexLock.unlock() }
+        cloneIndexGeneration += 1
+        if cloneIndexCache != nil { cloneIndexCache?[slug] = dir }
+    }
+
+    /// Full scans a lookup had to run on the asking thread (tests count them).
+    private(set) static var syncScans = 0
+
     private static func cloneIndex() -> [String: URL] {
         cloneIndexLock.lock()
         defer { cloneIndexLock.unlock() }
         if let cached = cloneIndexCache { return cached }
+        syncScans += 1
         let index = scanCloneIndex(root: CloneLocation.rootURL)
         cloneIndexCache = index
         return index
@@ -244,6 +272,17 @@ enum CatalogCloneService {
         if stampsLegacyMarkers(in: root) {
             _ = stampLegacyCloneMarkers(root: root)
         }
+        return readCloneIndex(root: root)
+    }
+
+    /// The clones in a folder the user just left, counted without writing
+    /// anything: in the default folder a clone made before the marker counts
+    /// too, as it did while that folder was in use (review C, F19).
+    static func countClonesLeft(in root: URL) -> Int {
+        readCloneIndex(root: root, unmarkedLayoutClones: CloneLocation.sameFolder(root, CloneLocation.defaultRootURL)).count
+    }
+
+    private static func readCloneIndex(root: URL, unmarkedLayoutClones: Bool = false) -> [String: URL] {
         var index: [String: URL] = [:]
         let fm = FileManager.default
         guard let categoryDirs = try? fm.contentsOfDirectory(
@@ -252,7 +291,7 @@ enum CatalogCloneService {
             guard let entries = try? fm.contentsOfDirectory(
                 at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
             for entry in entries {
-                guard hasCloneMarker(entry),
+                guard unmarkedLayoutClones || hasCloneMarker(entry),
                       fm.fileExists(atPath: entry.appendingPathComponent(".git").path),
                       let slug = originSlug(fromConfigAt: entry),
                       isLayoutFolderName(entry.lastPathComponent, forSlug: slug),
@@ -416,14 +455,19 @@ enum CatalogCloneService {
     /// per row during list rendering.
     static func existingClone(for project: ToolProject) -> URL? {
         guard let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: project.githubURL) else { return nil }
-        guard let cached = cloneIndex()["\(owner)/\(repo)".lowercased()] else { return nil }
+        let slug = "\(owner)/\(repo)".lowercased()
+        guard let cached = cloneIndex()[slug] else { return nil }
         // Self-heal: if the user deleted the folder in Finder, the cached entry is
-        // stale — drop the index and rescan once so the Cloned badge clears without
-        // an app restart. (One cheap stat per hit; the rescan only happens when a
-        // stale entry is actually found.)
+        // stale: drop it so the Cloned badge clears without an app restart, and
+        // rescan off the main thread in case a copy sits elsewhere (review C:
+        // this rescanned the whole folder in the middle of drawing a row).
         guard FileManager.default.fileExists(atPath: cached.appendingPathComponent(".git").path) else {
-            invalidateCloneIndex()
-            return cloneIndex()["\(owner)/\(repo)".lowercased()]
+            noteClone(slug, at: nil)
+            // Redraw only when the rescan found something new (a copy in
+            // another folder): the rows asked before it finished (second
+            // look 6).
+            Task { if await refreshCloneIndex() { AppRefreshBus.emit(.catalogStateUpdated) } }
+            return nil
         }
         return cached
     }
@@ -456,12 +500,22 @@ enum CatalogCloneService {
         // Flat clones only ever existed in the default folder. A custom clone
         // folder may be a dev folder, whose own checkouts must never be moved.
         guard !CloneLocation.isCustom else { return 0 }
+        return migrateFlatClones(projects, root: CloneLocation.rootURL)
+    }
+
+    /// The move itself, for a given clone folder (tests use a temp one).
+    static func migrateFlatClones(_ projects: [ToolProject], root: URL) -> Int {
         let fm = FileManager.default
-        let root = CloneLocation.rootURL
+        // One read of the clone folder, then only names that are there are
+        // checked (review C, F4: two file checks per repo at every launch).
+        guard let topLevel = try? fm.contentsOfDirectory(atPath: root.path) else { return 0 }
+        // Lower-cased: the file check it replaced ignored case, as APFS does
+        // (second look 4).
+        let present = Set(topLevel.map { $0.lowercased() })
         var moved = 0
         for project in projects {
             guard let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: project.githubURL) else { continue }
-            for name in [repo, "\(owner)-\(repo)"] {
+            for name in [repo, "\(owner)-\(repo)"] where present.contains(name.lowercased()) {
                 let flat = root.appendingPathComponent(name, isDirectory: true)
                 guard fm.fileExists(atPath: flat.appendingPathComponent(".git").path),
                       originMatches(flat, owner: owner, repo: repo) else { continue }
@@ -534,7 +588,8 @@ enum CatalogCloneService {
         // not stale MISSES (clone appeared behind its back). Before concluding a
         // network clone is needed, rescan once — otherwise a repo that's already
         // on disk shows un-cloned, and cloning it again errors or duplicates.
-        invalidateCloneIndex()
+        // Off the main thread; the badges keep the old index meanwhile.
+        await refreshCloneIndex()
         if let existing = existingClone(for: project) { return existing }
         guard let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: project.githubURL),
               let dest = destination(for: project) else {
@@ -557,7 +612,7 @@ enum CatalogCloneService {
                 if hasCloneMarker(dest),
                    isFinishedCheckout(dest),
                    await GitClient().headResolves(repositoryURL: dest) {
-                    invalidateCloneIndex()
+                    noteClone(slug, at: dest)
                     AppRefreshBus.emit(.catalogStateUpdated)
                     return dest
                 }
@@ -565,7 +620,7 @@ enum CatalogCloneService {
                 // or one reshelf started and never finished. An unborn branch
                 // someone made has neither: leave it and report the folder in use.
                 if isLeftoverClone(dest) {
-                    try fm.trashItem(at: dest, resultingItemURL: nil)
+                    try trash(dest)
                 }
             }
         }
@@ -579,14 +634,14 @@ enum CatalogCloneService {
             let contents = exists && isDirectory.boolValue
                 ? (try? fm.contentsOfDirectory(atPath: dest.path)) : nil
             if let contents, contents.isEmpty || contents.allSatisfy({ $0 == ".DS_Store" }) {
-                try fm.trashItem(at: dest, resultingItemURL: nil)
+                try trash(dest)
             } else {
                 throw CloneError.folderInUse(dest.path)
             }
         }
 
         try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let url = "https://github.com/\(owner)/\(repo)"
+        let url = remoteURL(owner, repo)
         let inProgress = cloneInProgressURL(for: dest)
         try? Data().write(to: inProgress)
         do {
@@ -599,7 +654,7 @@ enum CatalogCloneService {
         }
         writeCloneMarker(at: dest)
         try? fm.removeItem(at: inProgress)
-        invalidateCloneIndex()
+        noteClone(slug, at: dest)
         // The first clone made the clones folder: the watcher can start now.
         CloneFolderWatcher.shared.startIfWaiting()
         forgetUpdateStatus(for: projectID)
@@ -607,6 +662,15 @@ enum CatalogCloneService {
         // the sidebar's Cloned count and the row badges wait for this event.
         AppRefreshBus.emit(.catalogStateUpdated)
         return dest
+    }
+
+    /// Where a clone comes from. Tests point it at a local repo.
+    nonisolated(unsafe) static var remoteURL: (String, String) -> String = { "https://github.com/\($0)/\($1)" }
+
+    /// Moves a folder to the Trash. Tests point it at a temporary folder so
+    /// nothing of theirs lands in the user's Trash.
+    nonisolated(unsafe) static var trash: (URL) throws -> Void = {
+        try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
     }
 
     /// Remove a project's local clone. The folder is moved to the Trash (not
@@ -620,14 +684,20 @@ enum CatalogCloneService {
             throw CloneError.notCloned(CloneLocation.rootURL.path)
         }
         let fm = FileManager.default
-        try fm.trashItem(at: dir, resultingItemURL: nil)
+        try trash(dir)
         let parent = dir.deletingLastPathComponent()
         if parent.path != CloneLocation.rootURL.path,
            let leftovers = try? fm.contentsOfDirectory(atPath: parent.path),
            leftovers.allSatisfy({ $0 == ".DS_Store" }) {
             try? fm.removeItem(at: parent)
         }
-        invalidateCloneIndex()
+        // A second copy of the repo elsewhere shows again on the watcher's
+        // next scan (it sees the move to the Trash).
+        if let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: project.githubURL) {
+            noteClone("\(owner)/\(repo)".lowercased(), at: nil)
+        } else {
+            invalidateCloneIndex()
+        }
         forgetUpdateStatus(for: project.id)
         AppRefreshBus.emit(.catalogStateUpdated)
     }

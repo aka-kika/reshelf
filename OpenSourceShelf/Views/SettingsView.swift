@@ -11,6 +11,7 @@ struct SettingsView: View {
 
     // Appearance (light / dark / system)
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode: AppearanceMode = .system
+    @AppStorage(ScrollBars.storageKey) private var showScrollBars = false
     @AppStorage(CaptureAssist.storageKey) private var captureAssistEnabled = true
     @AppStorage(CaptureAssist.autoGenerateKey) private var captureAutoGenerate = true
     @AppStorage(LicenseInfo.warnStorageKey) private var warnOnStrictLicense = true
@@ -28,6 +29,19 @@ struct SettingsView: View {
     /// The open tab; My Repos' heading > Filter opens Settings on "fits".
     @AppStorage(SettingsView.tabKey) private var selectedTab = "general"
     static let tabKey = "reshelf.settings.tab"
+    static let windowSize = CGSize(width: 480, height: 540)
+    static let paneWidth: CGFloat = 480
+    /// The title bar's real height, measured from the window (macOS gives a
+    /// Settings window's unified bar more than 52), so the whole is 540.
+    @State private var titleBarHeight: CGFloat = 52
+    static let tabs: [SettingsStrip.Tab] = [
+        .init(id: "general", title: "General", symbol: "gearshape"),
+        .init(id: "capture", title: "Capture", symbol: "tray.and.arrow.down"),
+        .init(id: "library", title: "Library", symbol: "books.vertical"),
+        .init(id: "layout", title: "Layout", symbol: "sidebar.squares.left"),
+        .init(id: "fits", title: "Fits", symbol: "line.3.horizontal.decrease.circle"),
+        .init(id: "about", title: "About", symbol: "info.circle"),
+    ]
 
     // Capture Assist backfill of entries without use cases
     @State private var isBackfilling = false
@@ -41,6 +55,7 @@ struct SettingsView: View {
 
     // Agent skill install feedback
     @State private var skillInstallStatus = ""
+    @State private var skillSaveStatus = ""
     @State private var isFillingLastUpdated = false
     @State private var lastUpdatedFillStatus = ""
 
@@ -52,32 +67,44 @@ struct SettingsView: View {
     @AppStorage(CloneLocation.storageKey) private var cloneRootPath: String = ""
     // Set when the folder changed and the old one still holds clones.
     @State private var cloneFolderNotice: String?
+    /// Bumped by each clone folder change; an older count is dropped.
+    @State private var cloneFolderCount = 0
 
     init() {
         self._settings = State(initialValue: AppSettings())
     }
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            generalTab
-                .tabItem { Label("General", systemImage: "gearshape") }
-                .tag("general")
-            captureTab
-                .tabItem { Label("Capture", systemImage: "tray.and.arrow.down") }
-                .tag("capture")
-            libraryTab
-                .tabItem { Label("Library", systemImage: "books.vertical") }
-                .tag("library")
-            fitsTab
-                .tabItem { Label("Fits", systemImage: "line.3.horizontal.decrease.circle") }
-                .tag("fits")
-            guideTab
-                .tabItem { Label("Guide", systemImage: "book") }
-                .tag("guide")
-            aboutTab
-                .tabItem { Label("About", systemImage: "info.circle") }
-                .tag("about")
+        // Design Ops, Settings (Kika's pick, 29 Nov): one 480 x 540 window for
+        // every tab, the tab's name on the traffic lights' line, a strip of
+        // 72 x 44 tabs with a soft grey selection, then the page.
+        VStack(spacing: 0) {
+            SettingsStrip(selection: $selectedTab, tabs: Self.tabs)
+            Group {
+                switch selectedTab {
+                case "capture": captureTab
+                case "library": libraryTab
+                case "layout": layoutTab
+                case "fits": fitsTab
+                case "about": aboutTab
+                default: generalTab
+                }
+            }
+            .frame(width: Self.paneWidth)
+            .frame(maxHeight: .infinity)
         }
+        // 540 in all: the 52 pt title bar (the tab's name on the traffic
+        // lights' line), then the strip and the page.
+        .frame(width: Self.windowSize.width,
+               height: Self.windowSize.height - titleBarHeight)
+        .background(ShelfTheme.paper.ignoresSafeArea())
+        .onAppear {
+            // A tab from an older version ("guide") falls back to General,
+            // with its button lit (review O5).
+            if !Self.tabs.contains(where: { $0.id == selectedTab }) { selectedTab = "general" }
+        }
+        .background(SettingsWindowChrome(title: Self.tabs.first { $0.id == selectedTab }?.title ?? "General",
+                                         onTitleBarHeight: { titleBarHeight = $0 }))
         .onAppear {
             settings = AppSettings.current(in: modelContext)
             sectionOrder = settings.inspectorSectionOrder
@@ -148,48 +175,27 @@ struct SettingsView: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                SettingsRow("Scroll bars", detail: "Off: lists scroll without a bar.") {
+                    Toggle("Show scroll bars", isOn: $showScrollBars)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .accessibilityLabel("Show scroll bars")
+                }
                 SettingsRow("Sidebar tags", detail: "Which tags the sidebar lists.") {
+                    // A menu, like Fits > Updated: a wide two-way switch
+                    // squeezed the words beside it into three lines.
                     Picker("Sidebar tags", selection: $sidebarTagsMode) {
                         Text("Most used").tag(SidebarTagRanking.Mode.top)
                         Text("Recently added").tag(SidebarTagRanking.Mode.recent)
                     }
-                    .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
                 }
             }
             SettingsDivider()
-            SettingsSection("Sidebar", detail: "Show or hide sections. Drag to reorder.") {
-                let layout = sidebarLayoutJSON.isEmpty ? SidebarLayout() : SidebarLayout.current()
-                ReorderableSectionList(
-                    items: layout.order.map { name in
-                        .init(id: name, title: name, icon: Self.sidebarIcon(name),
-                              usesGitHubMark: name == "My Repos",
-                              canHide: !SidebarLayout.alwaysShown.contains(name))
-                    },
-                    isVisible: { !layout.hidden.contains($0) },
-                    setVisible: { name, visible in
-                        var next = layout
-                        next.hidden.removeAll { $0 == name }
-                        if !visible { next.hidden.append(name) }
-                        next.save()
-                    },
-                    move: { dropped, onto in
-                        var next = layout
-                        guard let from = next.order.firstIndex(of: dropped),
-                              let to = next.order.firstIndex(of: onto) else { return }
-                        next.order.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-                        next.save()
-                    })
-                if !layout.isDefault {
-                    Button("Reset to Default") { SidebarLayout().save() }
-                        .controlSize(.small)
-                }
-            }
-            SettingsDivider()
             SettingsSection("Licenses") {
                 SettingsRow("License warnings",
-                            detail: "A caution in the inspector for copyleft, missing or unclear licenses.") {
+                            detail: "The caution box in the inspector. The license line and the question before a clone always show.") {
                     Toggle("License warnings", isOn: $warnOnStrictLicense)
                         .toggleStyle(.switch)
                         .labelsHidden()
@@ -199,6 +205,8 @@ struct SettingsView: View {
     }
 
     /// Getting a repo onto the shelf, and the on-device model that fills it in.
+    private var aiAvailable: Bool { AppleIntelligenceService.availability.isAvailable }
+
     private var captureTab: some View {
         SettingsPage {
             SettingsSection("Capture Assist") {
@@ -206,23 +214,29 @@ struct SettingsView: View {
                             detail: AppleIntelligenceService.availability.isAvailable
                                 ? "On-device. Nothing leaves this Mac."
                                 : AppleIntelligenceService.availability.label) {
-                    Toggle("Fill details", isOn: $captureAssistEnabled)
+                    // Off and greyed when the Mac cannot run it; the line
+                    // above says why. The saved choice stays for a Mac that can.
+                    Toggle("Fill details", isOn: aiAvailable ? $captureAssistEnabled : .constant(false))
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
+                // The whole row reads unavailable, label and switch (look 3);
+                // the reason line keeps its level.
+                .disabled(!aiAvailable)
                 SettingsRow("Fill right after each capture") {
-                    Toggle("Fill right after each capture", isOn: $captureAutoGenerate)
+                    Toggle("Fill right after each capture",
+                           isOn: aiAvailable ? $captureAutoGenerate : .constant(false))
                         .toggleStyle(.switch)
                         .labelsHidden()
-                        .disabled(!captureAssistEnabled)
                 }
+                .disabled(!aiAvailable || !captureAssistEnabled)
                 SettingsRow("Repos without use cases",
-                            detail: backfillStatus.isEmpty ? "Fill them in now. Your own text is never changed." : backfillStatus) {
+                            detail: !aiAvailable ? "Needs Apple Intelligence on this Mac."
+                                : (backfillStatus.isEmpty ? "Fill them in now. Your own text is never changed." : backfillStatus)) {
                     Button(isBackfilling ? "Filling…" : "Fill") { backfillMissingUseCases() }
-                        .disabled(isBackfilling
-                                  || !captureAssistEnabled
-                                  || !AppleIntelligenceService.availability.isAvailable)
+                        .disabled(isBackfilling)
                 }
+                .disabled(!aiAvailable || !captureAssistEnabled)
             }
             SettingsDivider()
             SettingsSection("GitHub") {
@@ -258,7 +272,7 @@ struct SettingsView: View {
             : "Optional. Raises GitHub's limit from 60 to 5,000 requests an hour, and lets My Repos list your private repos (it needs read access to their contents)."
     }
 
-    /// Where clones live, the agent skill, and what the inspector shows.
+    /// Where clones live, last updated dates, and the agent skill.
     private var libraryTab: some View {
         SettingsPage {
             SettingsSection("Clones") {
@@ -268,7 +282,7 @@ struct SettingsView: View {
                             Button("Reset") { cloneRootPath = "" }
                                 .help("Use the default location (~/reshelf/repos)")
                         }
-                        Button("Choose") { chooseCloneFolder() }
+                        Button("Choose…") { chooseCloneFolder() }
                     }
                 }
                 Text(CloneLocation.rootURL.path)
@@ -296,6 +310,46 @@ struct SettingsView: View {
                 SettingsRow("reshelf skill for Claude Code",
                             detail: skillInstallStatus.isEmpty ? "Lets your agent use your shelf. Install again after updates." : skillInstallStatus) {
                     Button("Install") { installReshelfSkill() }
+                }
+                // For agents other than Claude Code (Kika, 12 Dec: "maybe add
+                // also the skill to download in settings just incase").
+                SettingsRow("reshelf skill for other agents",
+                            detail: skillSaveStatus.isEmpty ? "Saved where you pick. Point your agent at SKILL.md." : skillSaveStatus) {
+                    Button("Save Copy…") { saveReshelfSkillCopy() }
+                }
+            }
+        }
+    }
+
+    /// The two show, hide and reorder lists: the sidebar's sections and the
+    /// inspector's (their own tab, so no Settings tab scrolls).
+    private var layoutTab: some View {
+        SettingsPage {
+            SettingsSection("Sidebar", detail: "Show or hide sections. Drag to reorder.") {
+                let layout = sidebarLayoutJSON.isEmpty ? SidebarLayout() : SidebarLayout.current()
+                ReorderableSectionList(
+                    items: layout.order.map { name in
+                        .init(id: name, title: name, icon: Self.sidebarIcon(name),
+                              usesGitHubMark: name == "My Repos",
+                              canHide: !SidebarLayout.alwaysShown.contains(name))
+                    },
+                    isVisible: { !layout.hidden.contains($0) },
+                    setVisible: { name, visible in
+                        var next = layout
+                        next.hidden.removeAll { $0 == name }
+                        if !visible { next.hidden.append(name) }
+                        next.save()
+                    },
+                    move: { dropped, onto in
+                        var next = layout
+                        guard let from = next.order.firstIndex(of: dropped),
+                              let to = next.order.firstIndex(of: onto) else { return }
+                        next.order.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+                        next.save()
+                    })
+                if !layout.isDefault {
+                    Button("Reset to Default") { SidebarLayout().save() }
+                        .controlSize(.small)
                 }
             }
             SettingsDivider()
@@ -325,7 +379,8 @@ struct SettingsView: View {
     /// How Find Fits picks for every repo under My Repos (Kika, round 2).
     private var fitsTab: some View {
         SettingsPage {
-            SettingsSection("Main filter", detail: "For every repo under My Repos without its own. Lists update at once.") {
+            SettingsSection("Main filter",
+                            detail: "A fit is a repo on your shelf that matches one of your own repos. These filters apply to all of them, unless one has its own.") {
                 FitSettingsForm(settings: mainFitSettingsBinding)
             }
             SettingsDivider()
@@ -353,7 +408,7 @@ struct SettingsView: View {
 
     static func sidebarIcon(_ name: String) -> String {
         switch name {
-        case "Library": return "square.grid.2x2"
+        case "Library": return GitLogomarkIcon.assetName
         case "Folders": return "folder"
         case "Categories": return "square.stack.3d.up"
         case "Tags": return "tag"
@@ -377,58 +432,6 @@ struct SettingsView: View {
                 fitsHideCopyleft = value.filters.hideStrongCopyleft
                 fitsHideArchived = value.filters.hideArchived
             })
-    }
-
-    /// What is what, in one screen: shelves, row icons, keys, and the agent skill.
-    private var guideTab: some View {
-        SettingsPage {
-            SettingsSection("Shelves") {
-                GuideRow(symbol: ProjectStatus.topShelf.sfSymbol, tint: SidebarItem.topShelf.sidebarTint,
-                         title: "Top Shelf", text: "Your keepers. Your agent looks here first.")
-                GuideRow(symbol: ProjectStatus.collector.sfSymbol, tint: nil,
-                         title: "The Collector", text: "Where every new repo lands.")
-                GuideRow(symbol: ProjectStatus.yardSale.sfSymbol, tint: SidebarItem.yardSale.sidebarTint,
-                         title: "Yard Sale", text: "On the way out. Agents skip it.")
-            }
-            SettingsDivider()
-            SettingsSection("Icons in the list") {
-                GuideRow(symbol: "internaldrive", tint: nil,
-                         title: "Cloned", text: "On disk. An orange dot means updates to pull.")
-                GuideRow(symbol: "exclamationmark.triangle", tint: nil,
-                         title: "No clear license", text: "Study it, but don't copy its code.")
-            }
-            SettingsDivider()
-            SettingsSection("My Repos and Fits") {
-                GuideRow(step: 1, title: "Add your repos",
-                         text: "The + next to My Repos lists your own GitHub repos. Pick the ones you work on.")
-                GuideRow(step: 2, title: "Find Fits",
-                         text: "Reads its README and lists the shelf repos that fit it, best first, with a line on why. It runs only when you ask.")
-                GuideRow(step: 3, title: "New Fits",
-                         text: "Looks only at repos saved or changed since the last run. Analyze All Fits looks at your whole shelf.")
-                GuideRow(symbol: "circle.fill", tint: .accentColor.opacity(0.7),
-                         title: "New fit", text: "Not in the list the run before.")
-                GuideRow(symbol: "eye.slash", tint: nil, title: "Hide a fit",
-                         text: "Right-click it. It stays hidden through later runs until Show Hidden Fits.")
-                GuideRow(symbol: "line.3.horizontal.decrease.circle", tint: nil, title: "Fits settings",
-                         text: "How many fits, and filters: language, last update, licenses, archived.")
-            }
-            SettingsDivider()
-            SettingsSection("Keys") {
-                GuideRow(keys: "⌘N", title: "Quick Capture", text: "Save a repo from its GitHub link.")
-                GuideRow(keys: "⌘V", title: "Paste a link", text: "A copied GitHub link opens Quick Capture.")
-                GuideRow(keys: "⌘K", title: "Search", text: "Find anything on your shelf.")
-                GuideRow(keys: "⌘T ⌘Y", title: "Move", text: "To Top Shelf or Yard Sale. ⌘⇧G: The Collector.")
-            }
-            SettingsDivider()
-            SettingsSection("With your agent") {
-                GuideRow(step: 1, title: "Install the skill", text: "Library → Agent Skill → Install.")
-                GuideRow(step: 2, title: "Ask about your shelf", text: "“Look at my shelf for a markdown editor.”")
-                GuideRow(step: 3, title: "It finds and clones",
-                         text: "Top Shelf first, then The Collector. It warns about licenses and clones only after you say yes.")
-                GuideRow(step: 4, title: "Inside one of your repos",
-                         text: "It reads that repo's saved fits first. It never runs Find Fits itself.")
-            }
-        }
     }
 
     /// Copies the bundled reshelf skill folder to ~/.claude/skills/reshelf.
@@ -469,54 +472,108 @@ struct SettingsView: View {
         }
     }
 
+    /// Saves a copy of the bundled skill folder (SKILL.md, README.md and its
+    /// scripts) as "reshelf" in a folder the user picks; never replaces one.
+    /// The copy's SKILL.md gets its own scripts path, since the bundled one
+    /// names Claude Code's install folder.
+    private func saveReshelfSkillCopy() {
+        guard let source = Bundle.main.url(forResource: "reshelf-skill", withExtension: nil) else {
+            skillSaveStatus = "Skill files are missing from this build."
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Save Here"
+        panel.message = "Pick a folder. The skill is saved in it as a folder named reshelf."
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        let fm = FileManager.default
+        var destination = folder.appendingPathComponent("reshelf", isDirectory: true)
+        var n = 2
+        while fm.fileExists(atPath: destination.path) {
+            destination = folder.appendingPathComponent("reshelf-\(n)", isDirectory: true)
+            n += 1
+        }
+        do {
+            try fm.copyItem(at: source, to: destination)
+            try SkillCopyPath.pointScripts(ofSkillAt: destination)
+            skillSaveStatus = "Saved to \((destination.path as NSString).abbreviatingWithTildeInPath)"
+            NSWorkspace.shared.activateFileViewerSelecting([destination])
+        } catch {
+            skillSaveStatus = "Save failed: \(error.localizedDescription)"
+        }
+    }
+
     // MARK: - About tab
     //
     // Same shape as Kika's other apps (mcpock, Vera): icon, name, version, one
     // line of what it does, update controls, "Made by Kika" and three icon-only
     // links, then the copyright.
 
-    private static let aboutLinks: [AboutLink] = [
+    /// Her sites first, then her accounts. A private build may add one more
+    /// site after the first (an "extra credit link"): it comes from a file
+    /// that only `bash scripts/release.sh --private` copies into
+    /// the app, from the git-ignored Private/ folder. Public builds and the
+    /// public source hold no trace of it (scripts/check-public.sh).
+    private static var aboutLinks: [AboutLink] {
+        var links = baseLinks
+        if let extra = ExtraCreditLink.load() { links.insert(extra, at: 1) }
+        return links
+    }
+
+    private static let baseLinks: [AboutLink] = [
         AboutLink(name: "akakika.com", icon: "social-globe", url: "https://akakika.com"),
         AboutLink(name: "X (@akakikaaa)", icon: "social-x", url: "https://x.com/akakikaaa"),
         AboutLink(name: "GitHub (aka-kika/reshelf)", icon: "social-github", url: "https://github.com/aka-kika/reshelf"),
     ]
 
     private var aboutTab: some View {
+        // One block, centered, so the room above the icon and under the
+        // footer is the same (look 3); gaps from the manual's About tab.
         VStack(spacing: 0) {
-            Spacer(minLength: 20)
+            Spacer(minLength: 0)
             VStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 88, height: 88)
+                    .frame(width: 96, height: 96)
                     .accessibilityHidden(true)
                 Text("reshelf")
                     .font(.system(size: 20, weight: .semibold))
                 Text("Version \(appVersionString)")
                     .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ShelfTheme.muted)
                     .textSelection(.enabled)
+                // One line (the manual's about.tagline), body size.
                 Text("A local-first shelf for the open-source repos you want to remember.")
-                    .font(.system(size: 13))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 360)
+                    .frame(maxWidth: 424)
                     .padding(.top, 4)
             }
 
-            VStack(spacing: 8) {
+            VStack(spacing: 14) {
                 Button("Check for Updates") { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
-                Toggle("Automatically check for updates", isOn: $autoCheckForUpdates)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .onChange(of: autoCheckForUpdates) { _, newValue in
-                        UpdaterService.shared.automaticallyChecksForUpdates = newValue
-                    }
+                // A switch, like every other on/off in Settings (look 3).
+                HStack(spacing: 8) {
+                    Text("Automatically check for updates")
+                        .font(.system(size: 11))
+                        .foregroundStyle(ShelfTheme.muted)
+                    Toggle("Automatically check for updates", isOn: $autoCheckForUpdates)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                }
+                .onChange(of: autoCheckForUpdates) { _, newValue in
+                    UpdaterService.shared.automaticallyChecksForUpdates = newValue
+                }
             }
-            .padding(.top, 16)
+            .padding(.top, 22)
 
             VStack(spacing: 10) {
                 Text("Made by Kika")
@@ -530,17 +587,19 @@ struct SettingsView: View {
                     }
                 }
             }
-            .padding(.top, 30)
+            .padding(.top, 28)
 
-            Spacer(minLength: 20)
             Text("© 2026 AKAKIKA.COM · MIT License")
                 .font(.system(size: 10))
                 .tracking(0.4)
-                .foregroundStyle(.tertiary)
-                .padding(.bottom, 18)
+                .foregroundStyle(ShelfTheme.muted)
+                .padding(.top, 20)
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 440)
+        // The room under the strip (432 pt), never a fixed 440 that pushed
+        // the strip 8 pt up on this one tab (look 3).
+        .frame(maxHeight: .infinity)
     }
 
     private var appVersionString: String {
@@ -560,7 +619,7 @@ struct SettingsView: View {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
-        panel.message = "Choose a folder where repositories will be cloned"
+        panel.message = "Choose a folder for cloned repos"
         panel.directoryURL = CloneLocation.rootURL
         if panel.runModal() == .OK, let url = panel.url {
             cloneRootPath = url.path
@@ -571,6 +630,8 @@ struct SettingsView: View {
     /// clones left in the old one would quietly show as not cloned (and Clone
     /// would download them again). Say so, with how many and where.
     private func cloneFolderChanged(from oldPath: String) {
+        cloneFolderCount += 1
+        let token = cloneFolderCount
         CatalogCloneService.invalidateCloneIndex()
         AppRefreshBus.emit(.catalogStateUpdated)
         let oldRoot = CloneLocation.rootURL(forStoredPath: oldPath)
@@ -578,13 +639,20 @@ struct SettingsView: View {
             cloneFolderNotice = nil
             return
         }
-        let left = CatalogCloneService.scanCloneIndex(root: oldRoot).count
-        guard left > 0 else {
-            cloneFolderNotice = nil
-            return
+        // Counted off the main thread: a big or network folder took seconds
+        // (review C, F19). A newer change wins over an older count.
+        Task {
+            let left = await Task.detached(priority: .userInitiated) {
+                CatalogCloneService.countClonesLeft(in: oldRoot)
+            }.value
+            guard token == cloneFolderCount else { return }
+            guard left > 0 else {
+                cloneFolderNotice = nil
+                return
+            }
+            let clones = left == 1 ? "1 clone stays" : "\(left) clones stay"
+            cloneFolderNotice = "\(clones) in \(oldRoot.path). reshelf doesn't move them and only sees clones in the folder above, so they show as not cloned. Move the category folders over yourself, or switch back."
         }
-        let clones = left == 1 ? "1 clone stays" : "\(left) clones stay"
-        cloneFolderNotice = "\(clones) in \(oldRoot.path). reshelf doesn't move them and only sees clones in the folder above, so they show as not cloned. Move the category folders over yourself, or switch back."
     }
 
     /// Saves the entered token to the Keychain and immediately verifies it
@@ -640,16 +708,12 @@ struct SettingsView: View {
 
 // MARK: - Settings building blocks
 //
-// Semantic colors only (.primary / .secondary / .tertiary), so both appearances work.
+// Semantic colors (.primary / .secondary) and ShelfTheme, so both appearances work.
 
-/// A tab page with the shared margins, as tall as its content (Kika, round
-/// 2: "too much empty space in tabs"), so the window shrinks to a short tab
-/// and grows for a long one. Past `maxHeight` it scrolls.
+/// A tab page with the shared margins. Every tab has the same size (Design
+/// Ops, Settings: one size for every tab); a long one scrolls inside it.
 private struct SettingsPage<Content: View>: View {
     @ViewBuilder var content: Content
-    @State private var contentHeight: CGFloat = 0
-
-    static var maxHeight: CGFloat { 640 }
 
     var body: some View {
         ScrollView {
@@ -657,21 +721,137 @@ private struct SettingsPage<Content: View>: View {
                 content
             }
             .padding(.horizontal, 28)
-            .padding(.vertical, 20)
+            .padding(.top, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(GeometryReader { geometry in
-                Color.clear.preference(key: SettingsPageHeight.self, value: geometry.size.height)
-            })
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(max(contentHeight, 120), Self.maxHeight))
-        .onPreferenceChange(SettingsPageHeight.self) { contentHeight = $0 }
+        .quietScrollBars()
+        // The page ends 20 pt (space.panel) above the window's edge, so a long
+        // tab never runs its last row into the edge (look 3: Layout, Guide).
+        .clipped()
+        .padding(.bottom, 20)
     }
 }
 
-private struct SettingsPageHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+/// The Settings window's top: the tab's name on the traffic lights' line,
+/// then one 72 x 44 button per tab (16 pt regular icon, soft grey when picked).
+struct SettingsStrip: View {
+    struct Tab: Identifiable {
+        let id: String
+        let title: String
+        let symbol: String
+    }
+
+    @Binding var selection: String
+    let tabs: [Tab]
+
+    var body: some View {
+        // Under the title bar: the strip of tabs and the room under them.
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(tabs) { tab in
+                    SettingsStripButton(tab: tab, isSelected: tab.id == selection) {
+                        selection = tab.id
+                    }
+                }
+            }
+            // The same room under the tabs as over them (look 2: the strip sat
+            // tight on its line).
+            .padding(.bottom, 8)
+            Spacer(minLength: 0)
+            ColumnHairline()
+        }
+        .frame(height: 56)
+    }
+}
+
+private struct SettingsStripButton: View {
+    let tab: SettingsStrip.Tab
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: tab.symbol)
+                    .font(.system(size: 16, weight: .regular))
+                    .frame(height: 20)
+                Text(tab.title)
+                    .font(.system(size: 11))
+            }
+            .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(isHovering ? 0.72 : 0.6))
+            .frame(width: 72, height: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(isSelected ? 0.085 : (isHovering ? 0.05 : 0)))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .headerIconHover($isHovering)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The Settings window like every other (Design Ops): an empty unified
+/// toolbar so macOS puts the traffic lights at 26, 26 and the tab's name on
+/// their line. Hangs off viewDidMoveToWindow (see
+/// MainWindowChromeConfigurator: updateNSView is not called again there).
+private struct SettingsWindowChrome: NSViewRepresentable {
+    let title: String
+    var onTitleBarHeight: (CGFloat) -> Void = { _ in }
+
+    func makeNSView(context: Context) -> ChromeView {
+        let view = ChromeView()
+        view.onTitleBarHeight = onTitleBarHeight
+        return view
+    }
+
+    func updateNSView(_ view: ChromeView, context: Context) {
+        view.title = title
+        view.window?.title = title
+    }
+
+    final class ChromeView: NSView {
+        var title = "General"
+        var onTitleBarHeight: (CGFloat) -> Void = { _ in }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            window.title = title
+            window.titleVisibility = .visible
+            window.titlebarAppearsTransparent = true
+            if window.toolbar == nil {
+                window.toolbar = NSToolbar(identifier: "reshelf.settings")
+            }
+            window.toolbarStyle = .unified
+            window.titlebarSeparatorStyle = .none
+            window.backgroundColor = ShelfTheme.paperNS
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                // One surface: the bar's own backdrop drew a lighter band.
+                if let frameView = window.contentView?.superview {
+                    Self.hideTitlebarBackdrops(in: frameView)
+                }
+                let bar = window.frame.height - window.contentLayoutRect.height
+                if bar > 20 { self.onTitleBarHeight(bar) }
+            }
+        }
+
+        private static func hideTitlebarBackdrops(in view: NSView) {
+            for sub in view.subviews {
+                let name = String(describing: type(of: sub))
+                if name.contains("NSTitlebarBackgroundView") || name == "NSScrollPocket" {
+                    sub.isHidden = true
+                } else {
+                    hideTitlebarBackdrops(in: sub)
+                }
+            }
+        }
+    }
 }
 
 /// A quiet section title, optional one-line help, then its rows.
@@ -715,11 +895,15 @@ private struct SettingsRow<Control: View>: View {
         self.control = control()
     }
 
+    @Environment(\.isEnabled) private var isEnabled
+
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label)
                     .font(.system(size: 13))
+                    // A row that cannot be used dims its label like its control.
+                    .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
                 if let detail {
                     Text(detail)
                         .font(.system(size: 11))
@@ -741,10 +925,10 @@ private struct SettingsDivider: View {
     }
 }
 
-/// One line of the Guide tab: a symbol, key combo or step number, then a
+/// One line of the Guide: a symbol, key combo or step number, then a
 /// bold term and a short explanation.
 private struct GuideRow: View {
-    enum Lead { case symbol(String, Color?), keys(String), step(Int) }
+    enum Lead { case symbol(String, Color?), keys(String), step(Int), owl }
 
     let lead: Lead
     let title: String
@@ -760,6 +944,11 @@ private struct GuideRow: View {
 
     init(step: Int, title: String, text: String) {
         lead = .step(step); self.title = title; self.text = text
+    }
+
+    /// The Reshelfed owl: a drawn mark, not an SF Symbol.
+    init(owlTitle title: String, text: String) {
+        lead = .owl; self.title = title; self.text = text
     }
 
     var body: some View {
@@ -794,6 +983,9 @@ private struct GuideRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 18, height: 18)
                 .background(Circle().fill(Color.primary.opacity(0.07)))
+        case .owl:
+            ReshelfOwlMark(size: 12)
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -802,17 +994,35 @@ private struct GuideRow: View {
 
 private struct AboutLink: Identifiable {
     let name: String
-    /// File name (no extension) in the bundled SocialIcons folder.
+    /// File name (no extension) in the bundled SocialIcons folder, or at the
+    /// top of Resources for the extra credit link.
     let icon: String
     let url: String
+    var iconInSocialIcons = true
     var id: String { icon }
 
     /// The mono mark, as a template image so it takes the label color.
     var image: NSImage? {
-        guard let url = Bundle.main.url(forResource: icon, withExtension: "pdf", subdirectory: "SocialIcons"),
+        guard let url = Bundle.main.url(forResource: icon, withExtension: "pdf",
+                                        subdirectory: iconInSocialIcons ? "SocialIcons" : nil),
               let image = NSImage(contentsOf: url) else { return nil }
         image.isTemplate = true
         return image
+    }
+}
+
+/// The optional extra site in About, read from `extra-credit-link.json` in
+/// the app's Resources. Only a private build has that file.
+enum ExtraCreditLink {
+    static let fileName = "extra-credit-link"
+
+    fileprivate static func load(from bundle: Bundle = .main) -> AboutLink? {
+        guard let url = bundle.url(forResource: fileName, withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let fields = try? JSONDecoder().decode([String: String].self, from: data),
+              let name = fields["name"], let link = fields["url"], let icon = fields["icon"],
+              link.hasPrefix("https://") else { return nil }
+        return AboutLink(name: name, icon: icon, url: link, iconInSocialIcons: false)
     }
 }
 
@@ -854,10 +1064,10 @@ private struct AboutLinkButton: View {
     }
 }
 
-// MARK: - Inspector Section Row (drag-reorderable)
+// MARK: - Reorderable section list
 
-/// A list of sections to show or hide and drag into order: the Inspector
-/// (Settings > Library) and the Sidebar (Settings > General) use this one
+/// A list of sections to show or hide and drag into order: the Sidebar and
+/// the Inspector lists in Settings > Layout use this one
 /// component, so they look and work the same (Kika's same-feature-same-look
 /// rule).
 struct ReorderableSectionList: View {
@@ -896,11 +1106,16 @@ struct ReorderableSectionList: View {
     private func row(_ item: Item) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "line.3.horizontal")
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 11))
+                // The quiet control level of the header icons (look 3: the
+                // tertiary handles were nearly invisible in light).
+                .foregroundStyle(ShelfTheme.ink.opacity(HeaderIconImage.rest))
+                .accessibilityLabel("Drag to reorder")
             Group {
                 if item.usesGitHubMark {
                     GitHubMarkIcon(size: 12)
+                } else if item.icon == GitLogomarkIcon.assetName {
+                    GitLogomarkIcon(size: 12)
                 } else {
                     Image(systemName: item.icon)
                         .font(.system(size: 12))
@@ -913,12 +1128,14 @@ struct ReorderableSectionList: View {
             Spacer()
             Toggle(item.title, isOn: Binding(get: { isVisible(item.id) }, set: { setVisible(item.id, $0) }))
                 .toggleStyle(.switch)
-                .controlSize(.mini)
+                // The same switch as every other Settings row (look 2).
+                .controlSize(.regular)
                 .labelsHidden()
                 .disabled(!item.canHide)
                 .help(item.canHide ? "" : "Always shown")
         }
-        .padding(.vertical, 5)
+        // Full-size switches, tighter rows: both lists still fit the page.
+        .padding(.vertical, 1)
         .contentShape(Rectangle())
     }
 }
@@ -933,7 +1150,7 @@ struct FitSettingsForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SettingsRow("Most fits", detail: "Only real fits are listed, so a list can be shorter.") {
+            SettingsRow("Most fits", detail: "Only real fits are listed.") {
                 Picker("Most fits", selection: $settings.limit) {
                     ForEach(FitScorer.limitChoices, id: \.self) { Text("\($0)").tag($0) }
                 }
@@ -953,14 +1170,11 @@ struct FitSettingsForm: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            SettingsRow("Licenses", detail: "GPL and AGPL ask you to share your code too.") {
-                Picker("Licenses", selection: $settings.filters.hideStrongCopyleft) {
-                    Text("All").tag(false)
-                    Text("Hide GPL and AGPL").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+            SettingsRow("Hide GPL and AGPL",
+                        detail: "They ask you to share your code too. \(FitFilters.noClearLicenseNote)") {
+                Toggle("Hide GPL and AGPL", isOn: $settings.filters.hideStrongCopyleft)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
             }
             SettingsRow("Hide archived repos", detail: "Repos their owner stopped working on.") {
                 Toggle("Hide archived repos", isOn: $settings.filters.hideArchived)
@@ -1014,5 +1228,86 @@ struct RepoFitFilterPopover: View {
         }
         .padding(18)
         .frame(width: 460)
+    }
+}
+
+/// What is what: shelves, row icons, fits, keys and the agent skill. Its own
+/// window from Help > reshelf Guide; as a Settings tab it was twice the page
+/// (Design Ops, Settings: no tab scrolls on and on).
+struct GuideView: View {
+    static let windowID = "guide"
+
+    var body: some View {
+        guide
+            .background(ShelfTheme.paper.ignoresSafeArea())
+    }
+
+    private var guide: some View {
+        SettingsPage {
+            SettingsSection("Shelves") {
+                GuideRow(symbol: ProjectStatus.topShelf.sfSymbol, tint: SidebarItem.topShelf.sidebarTint,
+                         title: "Top Shelf", text: "Your keepers. Your agent looks here first.")
+                GuideRow(symbol: ProjectStatus.collector.sfSymbol, tint: nil,
+                         title: "The Collector", text: "Where every new repo lands.")
+                GuideRow(symbol: ProjectStatus.yardSale.sfSymbol, tint: SidebarItem.yardSale.sidebarTint,
+                         title: "Yard Sale", text: "On the way out. Agents skip it.")
+            }
+            SettingsDivider()
+            SettingsSection("Icons in the list") {
+                GuideRow(symbol: "internaldrive", tint: nil,
+                         title: "Cloned", text: "On disk. An orange dot means updates to pull.")
+                GuideRow(symbol: "exclamationmark.triangle", tint: nil,
+                         title: "No clear license", text: LicenseGroup.noClearLicense.rule)
+                GuideRow(symbol: ReshelfMarks.uiSymbol, tint: ReshelfMarks.uiTint,
+                         title: "You like its look", text: "Marked for its UI. Agents study these first for design work.")
+                GuideRow(owlTitle: "Reshelfed", text: "Its code went into one of your projects, with a thank-you line.")
+            }
+            SettingsDivider()
+            SettingsSection("Licenses", detail: "Cloning to read is fine for every repo. What its license allows is copying its code.") {
+                GuideRow(symbol: "checkmark.circle", tint: nil,
+                         title: "Permissive (MIT, BSD, Apache)", text: LicenseGroup.permissive.rule)
+                GuideRow(symbol: "arrow.triangle.2.circlepath", tint: nil,
+                         title: "Share-alike (GPL, AGPL, LGPL, MPL)", text: LicenseGroup.shareAlike.rule)
+                GuideRow(symbol: "hand.raised", tint: nil,
+                         title: "Limited use (BUSL, SSPL, non-commercial)", text: LicenseGroup.limitedUse.rule)
+                GuideRow(symbol: "exclamationmark.triangle", tint: nil,
+                         title: "No clear license", text: "Read only. Don't copy its code. A license reshelf does not know: read its LICENSE file first.")
+            }
+            SettingsDivider()
+            SettingsSection("My Repos and Fits") {
+                GuideRow(step: 1, title: "Add your repos",
+                         text: "The + next to My Repos lists your own GitHub repos. Pick the ones you work on.")
+                GuideRow(step: 2, title: "Find Fits",
+                         text: "Reads its README and lists the shelf repos that fit it, best first, with a line on why. It runs only when you ask.")
+                GuideRow(step: 3, title: "New Fits",
+                         text: "Looks only at repos saved or changed since the last run. Analyze All Fits looks at your whole shelf.")
+                GuideRow(symbol: "circle.fill", tint: ShelfTheme.accent.opacity(0.7),
+                         title: "New fit", text: "Not in the list the run before.")
+                GuideRow(symbol: "eye.slash", tint: nil, title: "Hide a fit",
+                         text: "Right-click it. It stays hidden through later runs until Show Hidden Fits.")
+                GuideRow(symbol: "line.3.horizontal.decrease.circle", tint: nil, title: "Fits settings",
+                         text: "How many fits, and filters: language, last update, licenses, archived.")
+            }
+            SettingsDivider()
+            SettingsSection("Keys") {
+                GuideRow(keys: "⌘N", title: "Quick Capture", text: "Save a repo from its GitHub link.")
+                GuideRow(keys: "⌘V", title: "Paste a link", text: "A copied GitHub link opens Quick Capture.")
+                GuideRow(keys: "⌘K", title: "Search", text: "Find anything on your shelf.")
+                GuideRow(keys: "⌘T ⌘Y", title: "Move", text: "To Top Shelf or Yard Sale. ⌘⇧G: The Collector.")
+                GuideRow(keys: "⌘U", title: "Pull clones", text: "Pull the clones with updates. ⌘⇧U checks them all first.")
+                GuideRow(keys: "⌘S ⌘I", title: "Panels", text: "Show or hide the sidebar and the inspector.")
+            }
+            SettingsDivider()
+            SettingsSection("With your agent") {
+                GuideRow(step: 1, title: "Install the skill", text: "Settings, Library, Agent Skill: Install for Claude Code, or Save Copy for another agent.")
+                GuideRow(step: 2, title: "Ask about your shelf", text: "“Look at my shelf for a markdown editor.”")
+                GuideRow(step: 3, title: "It finds and clones",
+                         text: "Top Shelf first, then The Collector. It warns about licenses and clones only after you say yes.")
+                GuideRow(step: 4, title: "Inside one of your repos",
+                         text: "It reads that repo's saved fits first. It never runs Find Fits itself.")
+                GuideRow(step: 5, title: "When it uses code",
+                         text: "It marks the repo Reshelfed and offers a GitHub star. It stars only after your yes.")
+            }
+        }
     }
 }
