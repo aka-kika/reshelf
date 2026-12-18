@@ -212,9 +212,24 @@ def _with_pending_used(catalog):
 UI_LINE = "UI: you like its UI - study its look first; its code can still be used"
 
 
+NOTE_MAX = 400
+
+
+def note_line(text):
+    """The user's own note ("Why I Saved This") on one line, so an agent sees why
+    they kept the repo. Read only: agents never write it."""
+    flat = " ".join((text or "").split())
+    if not flat:
+        return None
+    return "note: " + (flat if len(flat) <= NOTE_MAX else flat[:NOTE_MAX - 1].rstrip() + "…")
+
+
 def mark_lines(p):
-    """The UI mark and where its code was used, for find and fits."""
+    """The user's note, the UI mark and where its code was used, for find and fits."""
     lines = []
+    note = note_line(p.get("personal"))
+    if note:
+        lines.append(note)
     if p.get("likes_ui"):
         lines.append(UI_LINE)
     if p.get("used_in"):

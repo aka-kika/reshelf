@@ -234,13 +234,14 @@ struct ContentView: View {
                     onOpenExisting: { project in revealProject(project.id) }
                 )
             }
-            // reshelf://add?url=… from another app (another app's "Send to reshelf"):
-            // saves straight into The Collector, no sheet.
+            // reshelf://add?url=…[&note=…] from another app (another app's "Send to
+            // reshelf"): saves straight into The Collector, no sheet; a note goes to
+            // the repo's personal note, also when the repo is already on the shelf.
             .onOpenURL { link in
-                guard let url = LinkCaptureService.githubURL(from: link) else { return }
+                guard let addLink = AddLink.parse(link) else { return }
                 let context = modelContext
                 Task { @MainActor in
-                    switch await LinkCaptureService.capture(url, context: context) {
+                    switch await LinkCaptureService.capture(addLink, context: context) {
                     case .added(let project):
                         showSaved(project.id)
                     case .duplicate(let project):
@@ -257,7 +258,8 @@ struct ContentView: View {
                     isPresented: $showingCommandPalette,
                     searchText: $searchText,
                     selectedProjectID: commandPaletteProjectSelection,
-                    quickCaptureURL: $pendingCaptureURL
+                    quickCaptureURL: $pendingCaptureURL,
+                    onSearchEverywhere: { sidebarSelection = .builtin(.allProjects) }
                 )
             }
             .modifier(ContentViewNotificationHandlers(
@@ -502,6 +504,16 @@ struct ContentView: View {
     private func revealProject(_ id: UUID) {
         sidebarSelection = .builtin(.allProjects)
         searchText = ""
+        // A Language or UI Only filter that would hide the repo is cleared, or
+        // the inspector would show a repo the list does not (review 18 Dec).
+        let defaults = UserDefaults.standard
+        let filter = ListFilter(language: defaults.string(forKey: ListFilter.languageKey) ?? "",
+                                uiOnly: defaults.bool(forKey: ListFilter.uiOnlyKey))
+        if filter.isActive, let project = allProjects.first(where: { $0.id == id }),
+           !filter.keeps(project, facts: ProjectFitsRunner.facts()) {
+            defaults.set("", forKey: ListFilter.languageKey)
+            defaults.set(false, forKey: ListFilter.uiOnlyKey)
+        }
         listSelection = .project(id)
         // Next tick: if the list was showing its empty state (a search with no
         // hits), the scrollable rows only exist after this reset renders.

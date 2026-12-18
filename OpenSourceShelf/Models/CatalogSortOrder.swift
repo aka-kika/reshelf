@@ -1,6 +1,8 @@
 import Foundation
 
-/// How the catalog list is ordered. Persisted via `@AppStorage`.
+/// How a fits list is ordered (Best Fit first). The catalog list uses
+/// `CatalogSort` (a field and a direction) since 18 Dec; this stays as it was
+/// for fits. Persisted via `@AppStorage`.
 enum CatalogSortOrder: String, CaseIterable, Identifiable {
     /// Fits lists only: the order the run saved, best fit first.
     case bestFit
@@ -11,7 +13,7 @@ enum CatalogSortOrder: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The Sort menu everywhere; a fits list adds Best Fit on top.
+    /// A fits list's Sort menu: Best Fit, then these.
     static let catalogChoices: [CatalogSortOrder] = [.recentlyAdded, .lastUpdated, .name, .stars]
     static let fitsChoices: [CatalogSortOrder] = [.bestFit] + catalogChoices
 
@@ -104,5 +106,15 @@ enum CatalogSortOrder: String, CaseIterable, Identifiable {
         s = s.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces)
         guard let value = Double(s) else { return -1 }
         return value * multiplier
+    }
+}
+
+extension CatalogSort {
+    func sorted(_ projects: [ToolProject]) -> [ToolProject] {
+        ordered(projects) { project in
+            Key(name: project.name, added: project.addedDate, updated: project.lastUpdatedDate,
+                stars: field == .stars ? CatalogSortOrder.starValue(project.stars) : 0,
+                link: project.githubURL.lowercased())
+        }
     }
 }

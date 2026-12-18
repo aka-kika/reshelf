@@ -20,10 +20,12 @@ enum ProjectStatus: String, CaseIterable, Codable {
 
     var sfSymbol: String {
         switch self {
-        // Books, not a star: the star is GitHub's star count (Kika, 12 Dec).
-        case .topShelf: "books.vertical.fill"
-        case .collector: "square.stack.3d.up"
-        case .yardSale: "tag"
+        // Picked by Kika in Mocker, 18 Dec: each shelf its own sign. Not a
+        // star (GitHub's star count), not books (Library), not a stack
+        // (Categories), not a tag (Tags).
+        case .topShelf: "heart.fill"
+        case .collector: "tray.full"
+        case .yardSale: "archivebox"
         }
     }
 }
@@ -78,5 +80,30 @@ enum CatalogBatchClick {
         if !visibleBatch.isEmpty { return visibleBatch }
         guard let selected, visibleIDs.contains(selected) || batch.isEmpty else { return [] }
         return [selected]
+    }
+
+    /// The row to select after a shelf move: the same one while the list still
+    /// shows it, else the row that took its place (the next one, or the one
+    /// before when it was last), so ⌘Y can go on down the list instead of
+    /// moving the hidden repo again (review 18 Dec). nil when the list is empty.
+    /// Up or Down in the list: the row before or after the selected one,
+    /// stopping at the ends; with nothing selected (or a row the list no
+    /// longer shows), Down starts at the top and Up at the bottom (review
+    /// 18 Dec). nil when the list is empty.
+    static func step(from selected: UUID?, by delta: Int, in ids: [UUID]) -> UUID? {
+        guard !ids.isEmpty else { return nil }
+        guard let selected, let index = ids.firstIndex(of: selected) else {
+            return delta > 0 ? ids.first : ids.last
+        }
+        return ids[min(max(index + delta, 0), ids.count - 1)]
+    }
+
+    static func selectionAfterMove(selected: UUID?, before: [UUID], after: [UUID]) -> UUID? {
+        guard let selected else { return nil }
+        if after.contains(selected) { return selected }
+        let shown = Set(after)
+        guard let index = before.firstIndex(of: selected) else { return after.first }
+        if let next = before[(index + 1)...].first(where: shown.contains) { return next }
+        return before[..<index].last(where: shown.contains)
     }
 }

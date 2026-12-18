@@ -148,7 +148,7 @@ struct EditProjectSheet: View {
                             .frame(height: 50)
                             .overlay(alignment: .topLeading) {
                                 if personalNote.isEmpty {
-                                    Text("The reason you cloned this…")
+                                    Text("The reason you saved this…")
                                         .font(.system(size: 12))
                                         .foregroundStyle(.tertiary)
                                         .padding(.top, 8)

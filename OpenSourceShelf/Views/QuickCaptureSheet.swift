@@ -58,83 +58,24 @@ struct QuickCaptureSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header
-            HStack {
-                Text("Quick Capture")
-                    .font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Button("Cancel") { isPresented = false }
-                    .buttonStyle(.borderless).font(.system(size: 13))
-                if duplicateProject != nil {
-                    Button("Show in List") { openExisting() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small).font(.system(size: 13))
-                        .keyboardShortcut(.defaultAction)
-                } else if fetchedInfo != nil {
-                    Button("Save") { saveProject() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small).font(.system(size: 13))
-                        .disabled(name.isEmpty || duplicateProject != nil || !isRepoLink)
-                        // Return saves once a repo is fetched, so ⌘K → paste →
-                        // Enter (fetch) → Enter (save) needs no mouse.
-                        .keyboardShortcut(.defaultAction)
-                }
+            linkBar
+            if duplicateProject != nil || fetchedInfo != nil {
+                ColumnHairline(inset: Self.side)
             }
-            .padding(.horizontal, 20).padding(.vertical, 16)
-
-            Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    // URL input
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("GITHUB URL")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        HStack(spacing: 8) {
-                            TextField("https://github.com/owner/repo", text: $urlText)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 13))
-                                .onSubmit { handleSubmit() }
-                                .onChange(of: urlText) {
-                                    // An old fetch error would hide the link hint.
-                                    if fetchedInfo == nil { errorMessage = nil }
-                                    guard fetchedInfo != nil,
-                                          urlText.trimmingCharacters(in: .whitespaces) != fetchedURL else { return }
-                                    fetchedInfo = nil
-                                    errorMessage = nil
-                                }
-                            Button(action: fetchRepo) {
-                                if isFetching {
-                                    ProgressView().scaleEffect(0.6).frame(width: 16, height: 16)
-                                } else {
-                                    Text("Fetch")
-                                        .font(.system(size: 12, weight: .medium))
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .disabled(!isRepoLink || isFetching || duplicateProject != nil)
-                        }
-                        if let error = errorMessage {
-                            Text(error)
-                                .font(.system(size: 11)).foregroundStyle(.red)
-                        } else if !isRepoLink, !urlText.trimmingCharacters(in: .whitespaces).isEmpty {
-                            Text("Not a GitHub repo link yet. Use one like github.com/owner/repo.")
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
-                        }
-                    }
-
+                VStack(alignment: .leading, spacing: 0) {
                     if let dup = duplicateProject {
                         existingCard(dup)
-                    }
-
-                    if let info = fetchedInfo {
+                            .padding(.vertical, 16)
+                    } else if let info = fetchedInfo {
                         repoCard(info)
+                            .padding(.top, 18)
+                            .padding(.bottom, 16)
 
                         // The decisions worth making at capture time.
-                        HStack(alignment: .top, spacing: 16) {
-                            field("Shelf") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            row("Shelf") {
                                 Picker("", selection: $status) {
                                     ForEach(ProjectStatus.allCases, id: \.self) { s in
                                         Text(s.displayName).tag(s)
@@ -142,35 +83,41 @@ struct QuickCaptureSheet: View {
                                 }
                                 .pickerStyle(.menu).labelsHidden().fixedSize()
                             }
-                            field("Category") {
+                            row("Category") {
                                 CategoryMenuPicker(selection: $category)
                             }
-                            Spacer(minLength: 0)
+                            row("Why") {
+                                CaptureTextField(prompt: "Why you're saving this", text: $personalNote)
+                            }
+                            // Capture Assist writes this. It used to be saved with
+                            // no field on the form, so the note arrived unseen.
+                            row("Notes") {
+                                CaptureTextField(prompt: "Optional", text: $notes)
+                            }
+                            if showsMoreDetails {
+                                detailFields
+                            }
                         }
-
-                        field("Why") {
-                            TextField("Why you're saving this (optional)", text: $personalNote)
-                        }
-
-                        // Capture Assist writes this. It used to be saved with
-                        // no field on the form, so the note arrived unseen.
-                        field("Notes") {
-                            TextField("Notes", text: $notes)
-                        }
-
-                        moreDetailsDisclosure
+                        .padding(.bottom, 16)
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, Self.side)
                 .background(GeometryReader { geo in
                     Color.clear.preference(key: CaptureContentHeightKey.self, value: geo.size.height)
                 })
             }
+            .quietScrollBars()
             // Grows with the content up to a cap, then scrolls (More details).
-            .frame(height: min(contentHeight, 640))
+            .frame(height: min(contentHeight, 560))
             .onPreferenceChange(CaptureContentHeightKey.self) { contentHeight = $0 }
+
+            if duplicateProject != nil || fetchedInfo != nil {
+                ColumnHairline(inset: Self.side)
+                footer
+            }
         }
         .frame(width: 520)
+        .background(ShelfTheme.paper)
         .animation(.easeInOut(duration: 0.2), value: contentHeight)
         .onAppear {
             if !initialURL.isEmpty {
@@ -182,28 +129,120 @@ struct QuickCaptureSheet: View {
         }
     }
 
+    /// Design Ops space.panel: the sheet's content keeps 20 from each side.
+    private static let side: CGFloat = 20
+    /// The left column the row names sit in.
+    private static let labelWidth: CGFloat = 72
+
+    /// One large field, the way a capture panel opens: paste, Return fetches,
+    /// Return again saves. No title row and no Fetch button: Return does it.
+    private var linkBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: "link")
+                    .font(.system(size: 14, weight: .light))
+                    .foregroundStyle(ShelfTheme.muted)
+                TextField("Paste a GitHub repo link", text: $urlText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 16))
+                    .foregroundStyle(ShelfTheme.text)
+                    .onSubmit { handleSubmit() }
+                    .onChange(of: urlText) {
+                        // An old fetch error would hide the link hint.
+                        if fetchedInfo == nil { errorMessage = nil }
+                        guard fetchedInfo != nil,
+                              urlText.trimmingCharacters(in: .whitespaces) != fetchedURL else { return }
+                        fetchedInfo = nil
+                        errorMessage = nil
+                    }
+                if isFetching {
+                    ProgressView().controlSize(.small)
+                } else if fetchedInfo == nil, duplicateProject == nil, isRepoLink {
+                    Text("Return to fetch")
+                        .font(.system(size: 11))
+                        .foregroundStyle(ShelfTheme.muted)
+                }
+                // Until the footer shows, Cancel sits here (Escape works too).
+                if fetchedInfo == nil, duplicateProject == nil {
+                    Button("Cancel") { isPresented = false }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(ShelfTheme.muted)
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+            if let error = errorMessage {
+                Text(error)
+                    .font(.system(size: 11)).foregroundStyle(.red)
+                    .padding(.leading, 24)
+            } else if !isRepoLink, !urlText.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text("Not a GitHub repo link yet. Use one like github.com/owner/repo.")
+                    .font(.system(size: 11)).foregroundStyle(ShelfTheme.muted)
+                    .padding(.leading, 24)
+            }
+        }
+        .padding(.horizontal, Self.side)
+        .padding(.vertical, 16)
+    }
+
+    /// More details on the left, the sheet's two buttons on the right, as a
+    /// Mac sheet ends. Return and Escape keep their jobs.
+    private var footer: some View {
+        HStack(spacing: 10) {
+            if fetchedInfo != nil {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showsMoreDetails.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.forward")
+                            .font(.system(size: 9, weight: .semibold))
+                            .rotationEffect(.degrees(showsMoreDetails ? 90 : 0))
+                        Text(showsMoreDetails ? "Fewer details" : "More details")
+                            .font(.system(size: 12.5))
+                    }
+                    .foregroundStyle(ShelfTheme.muted)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+            Button("Cancel") { isPresented = false }
+                .keyboardShortcut(.cancelAction)
+            if duplicateProject != nil {
+                Button("Show in List") { openExisting() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button("Save") { saveProject() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(name.isEmpty || !isRepoLink)
+                    // Return saves once a repo is fetched, so ⌘K → paste →
+                    // Enter (fetch) → Enter (save) needs no mouse.
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .controlSize(.regular)
+        .padding(.horizontal, Self.side)
+        .padding(.vertical, 12)
+    }
+
     /// Shown instead of a fetch when the URL is already on the shelf.
     private func existingCard(_ project: ToolProject) -> some View {
         HStack(spacing: 12) {
             ProjectIcon(project: project, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Already on your shelf")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(ShelfTheme.ink)
                 Text([project.name, project.status.displayName, project.category]
                     .filter { !$0.isEmpty }
                     .joined(separator: " · "))
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ShelfTheme.muted)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            Text("Return to show it")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(ShelfTheme.accent.opacity(0.08)))
     }
 
     private func openExisting() {
@@ -212,84 +251,76 @@ struct QuickCaptureSheet: View {
         isPresented = false
     }
 
-    /// The repo the way the shelf will remember it: identity + facts, not fields.
+    /// The repo the way the shelf will remember it: identity and facts on
+    /// the paper itself, no box around them.
     private func repoCard(_ info: GitHubRepoInfo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                AsyncImage(url: ownerAvatarURL) { image in
-                    image.resizable().interpolation(.high)
-                } placeholder: {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(Color.primary.opacity(0.06))
-                        .overlay {
-                            Image(systemName: "shippingbox")
-                                .font(.system(size: 16))
-                                .foregroundStyle(.tertiary)
-                        }
-                }
-                .frame(width: 40, height: 40)
-                .clipShape(RoundedRectangle(cornerRadius: 9))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name.isEmpty ? "Repo" : name)
-                        .font(.system(size: 17, weight: .semibold))
-                        .lineLimit(1)
-                    if let owner = repoOwner {
-                        Text(owner)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 12) {
+            AsyncImage(url: ownerAvatarURL) { image in
+                image.resizable().interpolation(.high)
+            } placeholder: {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(ShelfTheme.ink.opacity(0.06))
+                    .overlay {
+                        Image(systemName: "shippingbox")
+                            .font(.system(size: 16, weight: .light))
+                            .foregroundStyle(ShelfTheme.muted)
                     }
-                }
-                Spacer(minLength: 0)
             }
+            .frame(width: 40, height: 40)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
-            HStack(spacing: 14) {
-                if !stars.isEmpty {
-                    HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name.isEmpty ? "Repo" : name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(ShelfTheme.ink)
+                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    if let owner = repoOwner { Text(owner); dot }
+                    if !stars.isEmpty {
                         Image(systemName: "star.fill")
-                            .font(.system(size: 10))
+                            .font(.system(size: 9))
                             .foregroundStyle(.yellow)
                         Text(stars)
+                        dot
                     }
-                }
-                HStack(spacing: 4) {
                     Text(displayLicense)
                     LicenseInfoButton(license: license)
+                    if let language = info.language, !language.isEmpty {
+                        dot
+                        Text(language)
+                    }
                 }
-                if let language = info.language, !language.isEmpty {
-                    Text(language)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+                .font(.system(size: 11))
+                .foregroundStyle(ShelfTheme.muted)
+                .lineLimit(1)
+
+                if !shortDescription.isEmpty {
+                    Text(shortDescription)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(ShelfTheme.text)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
                 }
-                Spacer(minLength: 0)
-            }
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
 
-            if !shortDescription.isEmpty {
-                Text(shortDescription)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if let site = WebLink.url(websiteURL) {
-                Link(destination: site) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "link").font(.system(size: 9))
+                if let site = WebLink.url(websiteURL) {
+                    Link(destination: site) {
                         Text(websiteURL
                             .replacingOccurrences(of: "https://", with: "")
                             .replacingOccurrences(of: "http://", with: ""))
                             .lineLimit(1)
+                            .font(.system(size: 11))
+                            .foregroundStyle(ShelfTheme.link)
                     }
-                    .font(.system(size: 11))
+                    .buttonStyle(.plain)
                 }
             }
+            Spacer(minLength: 0)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.035)))
+    }
+
+    private var dot: some View {
+        Text("·").foregroundStyle(ShelfTheme.muted)
     }
 
     /// "owner" from the fetched full name (or the pasted URL as a fallback).
@@ -314,111 +345,77 @@ struct QuickCaptureSheet: View {
         return cleaned
     }
 
-    /// Rarely-touched fields, collapsed by default — capture stays two Enters.
-    /// A plain button + chevron instead of DisclosureGroup: on macOS the group
-    /// only toggles from its tiny chevron, and the whole row should be tappable.
-    private var moreDetailsDisclosure: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { showsMoreDetails.toggle() }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .rotationEffect(.degrees(showsMoreDetails ? 90 : 0))
-                    Text("More details")
-                        .font(.system(size: 12, weight: .medium))
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if showsMoreDetails {
-                detailFields
-            }
-        }
-    }
-
+    /// Rarely-touched fields, opened from the footer. Capture stays two Enters.
     private var detailFields: some View {
-            VStack(alignment: .leading, spacing: 14) {
-                // AI suggestions stay zero-setup: they appear only when Capture
-                // Assist is on and on-device Apple Intelligence is available.
-                // No keys, no config, no provider to choose.
-                if captureAssistEnabled && AppleIntelligenceService.availability.isAvailable {
-                    aiSuggestionsSection
-                }
-                field("Name") { TextField("", text: $name) }
-                field("Links") {
-                    TextField("GitHub URL", text: $urlText)
-                    TextField("Website URL", text: $websiteURL)
-                }
-                field("Description") {
-                    TextField("Short description", text: $shortDescription)
-                    TextEditor(text: $longDescription).frame(height: 60)
-                        .overlay(alignment: .topLeading) {
-                            if longDescription.isEmpty {
-                                Text("Long description…").font(.system(size: 12))
-                                    .foregroundStyle(.tertiary).padding(.top, 8).padding(.leading, 4)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                }
-                field("Use Cases") {
-                    Text("One per line.")
-                        .font(.system(size: 11)).foregroundStyle(.tertiary)
-                    TextEditor(text: $useCasesText).frame(height: 60)
-                }
-                field("Tags") {
-                    TextField("Comma-separated", text: $tagsText)
-                }
-                field("Quick Flags") {
+        VStack(alignment: .leading, spacing: 8) {
+            ColumnHairline()
+                .padding(.vertical, 8)
+            // AI suggestions stay zero-setup: they appear only when Capture
+            // Assist is on and on-device Apple Intelligence is available.
+            // No keys, no config, no provider to choose.
+            if captureAssistEnabled && AppleIntelligenceService.availability.isAvailable {
+                aiSuggestionsSection
+                    .padding(.bottom, 6)
+            }
+            row("Name") { CaptureTextField(prompt: "", text: $name) }
+            // Only the website here: a second GitHub link field edited the
+            // top one, and one typed letter cleared the fetched repo and
+            // folded this form away (review 18 Dec, P0).
+            row("Website") { CaptureTextField(prompt: "Optional", text: $websiteURL) }
+            row("Summary") { CaptureTextField(prompt: "One line", text: $shortDescription) }
+            row("About", top: true) {
+                CaptureTextEditor(prompt: "Longer description", text: $longDescription)
+            }
+            row("Use cases", top: true) {
+                CaptureTextEditor(prompt: "One per line", text: $useCasesText)
+            }
+            row("Tags") { CaptureTextField(prompt: "Comma-separated", text: $tagsText) }
+            row("Flags") {
+                HStack(spacing: 16) {
                     Toggle("Self-Hosted", isOn: $isSelfHosted)
                     Toggle("Local-First", isOn: $isLocalFirst)
                 }
+                .toggleStyle(.checkbox)
+                .font(.system(size: 12.5))
             }
-            .padding(.top, 10)
+        }
     }
 
-    private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary).textCase(.uppercase)
+    /// A form row: its name in a narrow left column, the control beside it.
+    private func row<Content: View>(_ title: String, top: Bool = false,
+                                    @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: top ? .top : .center, spacing: 12) {
+            Text(title)
+                .font(.system(size: 12.5))
+                .foregroundStyle(ShelfTheme.muted)
+                .frame(width: Self.labelWidth, alignment: .leading)
+                .padding(.top, top ? 6 : 0)
             content()
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .textFieldStyle(.roundedBorder).font(.system(size: 13))
-        .toggleStyle(.checkbox)
+        .frame(minHeight: 28)
     }
 
     private var aiSuggestionsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
                 // Never the sparkle icon (Kika's rule for every app).
                 Image(systemName: "lightbulb")
-                    .foregroundStyle(.secondary)
-                    .font(.system(size: 12))
-                Text("AI Suggestions")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                if hasGeneratedAISuggestion {
-                    Text("Generated")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.green)
-                }
+                    .font(.system(size: 12, weight: .light))
+                    .foregroundStyle(ShelfTheme.muted)
+                Text(hasGeneratedAISuggestion ? "Filled on this Mac" : "Fill use cases, a note and tags")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(ShelfTheme.text)
                 Spacer()
                 if isGeneratingAI {
-                    ProgressView()
-                        .scaleEffect(0.5)
-                        .frame(width: 16, height: 16)
+                    ProgressView().controlSize(.small)
                 } else {
-                    Button(hasGeneratedAISuggestion ? "Re-generate" : "Generate with AI") {
+                    Button(hasGeneratedAISuggestion ? "Fill Again" : "Fill with Apple Intelligence") {
                         generateAI()
                     }
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 12))
-                    .foregroundStyle(aiAvailable ? .purple : .secondary)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(aiAvailable ? ShelfTheme.link : ShelfTheme.muted)
                     .disabled(!aiAvailable)
                 }
             }
@@ -426,23 +423,20 @@ struct QuickCaptureSheet: View {
             if let unavailable = aiUnavailableReason {
                 Label(unavailable, systemImage: "exclamationmark.triangle")
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Fills use cases, a note, and tags on-device with Apple Intelligence. Nothing leaves this Mac.")
+                    .foregroundStyle(ShelfTheme.muted)
+            } else if !hasGeneratedAISuggestion {
+                Text("On-device. Nothing leaves this Mac.")
                     .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(ShelfTheme.muted)
+                    .padding(.leading, 20)
             }
 
             if !aiSuggestion.isEmpty {
                 Text(aiSuggestion)
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(3)
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.purple.opacity(0.04))
-                    )
+                    .foregroundStyle(ShelfTheme.muted)
+                    .lineSpacing(2)
+                    .padding(.leading, 20)
             }
         }
     }
@@ -673,5 +667,67 @@ private struct CaptureContentHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+/// A plain field on a soft fill (Design Ops: ink at 0.06 over the paper,
+/// radius.row 6, height.row 28), with a hairline of the accent while typing.
+private struct CaptureTextField: View {
+    let prompt: String
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(prompt, text: $text)
+            .textFieldStyle(.plain)
+            .font(.system(size: 12.5))
+            .foregroundStyle(ShelfTheme.text)
+            .focused($focused)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(CaptureFieldBackground(focused: focused))
+    }
+}
+
+/// The same look for a few lines of text.
+private struct CaptureTextEditor: View {
+    let prompt: String
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextEditor(text: $text)
+            .font(.system(size: 12.5))
+            .foregroundStyle(ShelfTheme.text)
+            .scrollContentBackground(.hidden)
+            .scrollIndicators(.never)
+            .focused($focused)
+            .frame(height: 56)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 5)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(prompt)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(ShelfTheme.muted.opacity(0.7))
+                        .padding(.leading, 9)
+                        .padding(.top, 5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(CaptureFieldBackground(focused: focused))
+    }
+}
+
+private struct CaptureFieldBackground: View {
+    let focused: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(ShelfTheme.ink.opacity(0.06))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(ShelfTheme.accent.opacity(focused ? 1 : 0), lineWidth: 1)
+            }
     }
 }

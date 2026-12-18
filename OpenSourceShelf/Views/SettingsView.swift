@@ -1254,7 +1254,7 @@ struct GuideView: View {
             }
             SettingsDivider()
             SettingsSection("Icons in the list") {
-                GuideRow(symbol: "internaldrive", tint: nil,
+                GuideRow(symbol: SidebarItem.clonedSymbol, tint: nil,
                          title: "Cloned", text: "On disk. An orange dot means updates to pull.")
                 GuideRow(symbol: "exclamationmark.triangle", tint: nil,
                          title: "No clear license", text: LicenseGroup.noClearLicense.rule)

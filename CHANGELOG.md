@@ -9,6 +9,30 @@ All notable changes to **reshelf** are documented here. This project follows
 - **GitHub login inside the app** — connect your GitHub account (read-only) to
   improve recommendations. See [v2.0-roadmap.md](v2.0-roadmap.md).
 
+## [1.18.0] — 2026-12-18
+
+### Added
+- **Save by link takes a note:** `reshelf://add?url=<GitHub URL>&note=<words>` saves the words as the repo's Why I Saved This. A repo already on the shelf gets the words added below its note. The plain link works as before.
+- **The skill shows your notes:** `shelf.py find` and `fits` print a `note:` line under each repo with your Why I Saved This, on one line. The skill's docs explain the note link.
+
+### Changed
+- **Sort has a direction.** The Sort menu has two parts: Sort by (Recently Added, Recently Updated, Name, Stars) and Direction (Newest First / Oldest First, A to Z / Z to A, Most First / Fewest First). Equal rows go by Recently Updated, then Name, so the order stays put. The setting is kept across launches, the same for every shelf; your old choice is carried over. Fits lists keep their own Sort.
+- **The license under Clone Repo in the right-click menu is one short line**, like "MIT · fine to reuse". The full rule stays in the inspector.
+- **No copy button beside the GitHub link** in the inspector. Right-click the link to copy it.
+- **New icons for the shelves and Cloned**, each its own sign: Top Shelf a heart (sage), The Collector a full tray, Yard Sale a box (coral), Cloned a Mac with an arrow. Yard Sale no longer shares the tag with Tags, The Collector no longer shares the stack with Categories, Top Shelf no longer shares the books with Library.
+- **Quick Capture is calmer.** One large link field on top (Return fetches), the repo as a flat row with no box, Shelf, Category, Why and Notes as rows with their names on the left, and More details, Cancel and Save in the footer. Fields have a soft fill instead of borders, on the window's paper color, light and dark. More details holds Name, Website, Summary, About, Use cases, Tags and Flags, and "Fill with Apple Intelligence" in the link color.
+
+### Fixed
+- **Quick Capture no longer folds away while you type.** More details had a second GitHub link field; typing in it cleared the fetched repo and closed the form. It is gone; the link is at the top, and More details keeps Website.
+- **Up and Down arrows move through the list**, once you clicked a row; it scrolls only when the row would leave the screen.
+- **Search Return looks everywhere.** Words typed in ⌘K and Return search all repos (the list goes to All Repos), not only the shelf or folder you were in. Opening a repo from ⌘K (or Show in List) clears a Language or UI Only filter that would hide it.
+- **The details panel says the license in plain words:** "No license" when GitHub found none (it showed nothing), "Unclear license" for GitHub's NOASSERTION, the same words as the right-click menu. The category shows even without stars or a license.
+- **The Sort button says the order** when it is not the default ("Name, Z to A"), and the Direction choices are words only (the arrows read the wrong way round).
+- **A row's description shows in full on hover.**
+- **⌘T / ⌘Y go on down the list.** When a move takes the selected repo off the list you are in, the next row is selected. Before, the moved repo stayed selected while hidden, and the next ⌘Y moved it again.
+- **Why I Saved This has the same heading as the other sections** in the inspector (small capitals, the fold arrow at the end of the line, a small mark when folded with a note inside), and its text box no longer shows a scroll bar.
+- **Why I Saved This opens when it has text**, and saves if you pick another repo while typing. Its empty hint says "The reason you saved this" (it said "cloned"), here and in Edit.
+
 ## [1.17.3] — 2026-12-12
 
 ### Added

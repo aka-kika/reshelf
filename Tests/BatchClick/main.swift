@@ -79,5 +79,32 @@ do {
     check("another sort gives that sort's range", other.batch == [ids[1], ids[5], ids[4]])
 }
 
+// After a shelf move (review 18 Dec): the row that took the moved one's place.
+do {
+    let r = (0..<5).map { _ in UUID() }
+    check("still shown: stays", CatalogBatchClick.selectionAfterMove(selected: r[2], before: r, after: r) == r[2])
+    check("moved off: the next row",
+          CatalogBatchClick.selectionAfterMove(selected: r[2], before: r, after: [r[0], r[1], r[3], r[4]]) == r[3])
+    check("last row moved off: the one before",
+          CatalogBatchClick.selectionAfterMove(selected: r[4], before: r, after: Array(r[0..<4])) == r[3])
+    check("a batch took the next rows too: the first one still shown after",
+          CatalogBatchClick.selectionAfterMove(selected: r[1], before: r, after: [r[0], r[4]]) == r[4])
+    check("list emptied: nothing", CatalogBatchClick.selectionAfterMove(selected: r[0], before: [r[0]], after: []) == nil)
+    check("nothing selected: nothing", CatalogBatchClick.selectionAfterMove(selected: nil, before: r, after: r) == nil)
+}
+
+// Up and Down in the list (review 18 Dec).
+do {
+    let r = (0..<3).map { _ in UUID() }
+    check("down: the next row", CatalogBatchClick.step(from: r[0], by: 1, in: r) == r[1])
+    check("up: the row before", CatalogBatchClick.step(from: r[1], by: -1, in: r) == r[0])
+    check("down at the end stays", CatalogBatchClick.step(from: r[2], by: 1, in: r) == r[2])
+    check("up at the top stays", CatalogBatchClick.step(from: r[0], by: -1, in: r) == r[0])
+    check("nothing selected, down: the first", CatalogBatchClick.step(from: nil, by: 1, in: r) == r[0])
+    check("nothing selected, up: the last", CatalogBatchClick.step(from: nil, by: -1, in: r) == r[2])
+    check("a row not shown, down: the first", CatalogBatchClick.step(from: UUID(), by: 1, in: r) == r[0])
+    check("empty list: nothing", CatalogBatchClick.step(from: nil, by: 1, in: []) == nil)
+}
+
 if failures > 0 { print("\(failures) failed"); exit(1) }
 print("BatchClick: all passed")

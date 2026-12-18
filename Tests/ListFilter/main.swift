@@ -44,4 +44,13 @@ let plain = ListFilter().evaluate(projects, facts: facts)
 check("one pass, no filter: same as counts", plain.languages.map(\.name) == counts.map(\.name)
       && plain.uiCount == 3 && plain.visible.count == projects.count)
 
+// One repo: does the filter let it through? (a jump clears one that hides it)
+check("no filter keeps every repo", projects.allSatisfy { ListFilter().keeps($0, facts: facts) })
+check("Swift keeps a swift repo, any case", ListFilter(language: "Swift").keeps(projects[2], facts: facts))
+check("Swift hides a Rust repo", !ListFilter(language: "Swift").keeps(projects[4], facts: facts))
+check("UI Only hides an unmarked repo", !ListFilter(uiOnly: true).keeps(projects[0], facts: facts))
+check("UI Only keeps a marked repo", ListFilter(uiOnly: true).keeps(projects[1], facts: facts))
+check("Swift + UI hides a marked TypeScript repo",
+      !ListFilter(language: "Swift", uiOnly: true).keeps(projects[3], facts: facts))
+
 exit(failures == 0 ? 0 : 1)

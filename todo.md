@@ -4,6 +4,8 @@ Near-term work for **reshelf**. Check off as you go. Agents: do not recreate thi
 
 ## Open
 
+- [ ] **VoiceOver names for the list header's Sort and Language buttons:** both show their help ("Sort: Stars, Most First") but have no accessibility name (checked on vm2, macOS 27; `.accessibilityLabel` on the menu and on its icon label did not reach it). The sidebar's foot menu, which has a text label, is named. Find where the title-bar header loses it.
+- [ ] **Next release (18 Dec changes):** retake the README's right-click menu pair (`assets/reshelf-menu-*.png`, demo shelf, macOS 27, 2x) with the short license line, and update README line 88 and its alt text to match. The one-line menu item before macOS 27 (a grey item of its own) was not tried on macOS 26. The new shelf and Cloned icons (heart, tray, box, Mac with an arrow) change every README and site picture that shows the sidebar, rows or that menu: retake them all, and fix README line 94's alt text ("Top Shelf books", "Yard Sale tag").
 - [ ] **Fits round 2 leftovers** (shipped in 1.17.0):
   - Settings → Layout: **Reset to Default** and drag-reorder were checked by tests only (on m1 the Reset button was not reachable by accessibility, drag was not driven). Try both by hand.
   - **New Fits / Analyze All Fits for all repos** (My Repos heading, Shelf menu) is unit-tested only; run it once live with the GitHub token.

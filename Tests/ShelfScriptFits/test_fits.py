@@ -118,6 +118,25 @@ out = run(home2, "fits", "Sipple").stdout
 if "why: from the backup" not in out or "source: backup" not in out:
     fail("backup fallback: " + out)
 
+# 6b. Her note (Why I Saved This) shows as a "note:" line, from a backup too,
+#     on one line and cut when long.
+long_note = "idea " * 200
+data = json.load(open(os.path.join(home2, "backups", "catalog-2026-11-10-184000.json")))
+data["projects"][0]["personalNote"] = "Saved for\nthe menu bar code"
+data["projects"].append(dict(name="Longnote", githubURL="https://github.com/x/longnote", category="CLI",
+                             status="topShelf", license="MIT", personalNote=long_note))
+json.dump(data, open(os.path.join(home2, "backups", "catalog-2026-11-10-184000.json"), "w"))
+out = run(home2, "fits", "Sipple").stdout
+if "    note: Saved for the menu bar code\n" not in out:
+    fail("note line in fits from a backup: " + out)
+out = run(home2, "find", "longnote").stdout
+line = next((l for l in out.splitlines() if l.startswith("    note: ")), "")
+if not line.endswith("…") or len(line) > len("    note: ") + 400 or "\n" in line:
+    fail("a long note is cut to one line: " + out)
+out = run(home2, "find", "menu", "bar").stdout
+if "- Mole" not in out or "note: Saved for the menu bar code" not in out:
+    fail("find searches the note and prints it: " + out)
+
 # 7. An older catalog without the tables: no My Repos, no crash.
 home3 = os.path.join(work, "old-home")
 os.makedirs(os.path.join(home3, "backups"), exist_ok=True)
@@ -129,6 +148,13 @@ for args in (["fits"], ["fits", "Sipple"], ["fits", "--here"]):
 
 # 8. Round 3: the UI mark and Reshelfed in show in fits and find.
 out = run(live, "fits", "Sipple").stdout
+if "    note: Kept for the cleanup ideas\n" not in out:
+    fail("her note in fits, live store: " + out)
+if out.count("    note: ") != 1:
+    fail("only the repo with a note gets a note line: " + out)
+r = run(live, "find", "cleanup")
+if "- Mole" not in r.stdout or "    note: Kept for the cleanup ideas\n" not in r.stdout:
+    fail("her note in find, live store: " + r.stdout + r.stderr)
 if "UI: you like its UI - study its look first" not in out:
     fail("UI mark line in fits: " + out)
 if "ALREADY USED in Sipple" not in out or "reshelfed in: Sipple" not in out:

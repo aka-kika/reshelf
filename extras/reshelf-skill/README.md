@@ -21,7 +21,10 @@ something you saved, it:
 7. when you design a screen, looks first at the repos you marked for their **UI** (the
    brush in the app, `find --ui`),
 8. reads the saved **Project fits** for your own repos (`fits`) and hides the ones it
-   checked that do not fit.
+   checked that do not fit,
+9. shows your own note (Why I Saved This) under each repo it finds, so it knows why you
+   kept it, and saves a repo you ask it to save through `reshelf://add?url=...&note=...`
+   with your words as its note.
 
 It never changes the files in a clone. What it can write: a new clone of a repo that is
 already on your shelf, after you approve it, plus a marker inside `.git` so the app knows
@@ -75,7 +78,7 @@ Or invoke it explicitly with `/reshelf`.
 
 - `SKILL.md`: the skill (workflow + triggering description)
 - `scripts/shelf.py`: finds repos (Top Shelf first, then The Collector, or the ones
-  marked for their UI) with clone status, the date added and a license line, and clones
+  marked for their UI) with clone status, the date added, a license line and your note, and clones
   one on approval exactly like the app does (dry run unless `--yes`). Also `fits`,
   `used` and `reshelfed`. Reads your catalog read-only; what it records goes through
   small inbox files the app applies.

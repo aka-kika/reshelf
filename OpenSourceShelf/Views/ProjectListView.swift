@@ -15,6 +15,12 @@ struct ProjectListView: View {
     @State private var columnMinX: CGFloat = ShelfLayout.trafficLightHeaderInset
     /// A row to scroll to once the (possibly new) list is on screen (review W1).
     @State private var pendingRevealID: UUID?
+    /// The row Up or Down just selected: scrolled just into view.
+    @State private var keyStepID: UUID?
+    @State private var keyStepDelta = 1
+    /// Where the selected row sits in the list's visible part. A plain class,
+    /// so a scroll does not redraw the list.
+    @State private var keyStepFrames = KeyStepFrames()
     /// The inspector is hidden, so its window button sits over this row's end.
     var needsInspectorToggleRoom: Bool = false
     var onQuickCapture: () -> Void
@@ -81,7 +87,9 @@ struct ProjectListView: View {
         let ids: [UUID]
         let names: [String]
     }
-    @AppStorage("reshelf.catalogSortOrder") private var sortOrderRaw = CatalogSortOrder.recentlyAdded.rawValue
+    // One sort for every catalog list, kept across launches (Kika, 18 Dec).
+    @AppStorage(CatalogSort.fieldKey) private var sortField: CatalogSort.Field = .added
+    @AppStorage(CatalogSort.directionKey) private var sortDirection: CatalogSort.Direction = .standard
     // The Language filter next to Sort (round 3): one setting for every list.
     @AppStorage(ListFilter.languageKey) private var listLanguage = ""
     @AppStorage(ListFilter.uiOnlyKey) private var listUIOnly = false
@@ -101,9 +109,8 @@ struct ProjectListView: View {
                 set: { listLanguage = $0.language; listUIOnly = $0.uiOnly })
     }
 
-    private var sortOrder: CatalogSortOrder {
-        let order = CatalogSortOrder(rawValue: sortOrderRaw) ?? .recentlyAdded
-        return order == .bestFit ? .recentlyAdded : order
+    private var catalogSort: CatalogSort {
+        CatalogSort(field: sortField, direction: sortDirection)
     }
     /// Fits lists keep their own sort, Best Fit to start (Kika, 10 Nov: "make
     /// the sort by also in the fits. all tabs should look same").
@@ -162,7 +169,7 @@ struct ProjectListView: View {
                     LanguageFilterMenu(filter: listFilter, languages: filtered.languages,
                                        uiCount: filtered.uiCount)
                     if fits == nil {
-                        sortMenu(selection: $sortOrderRaw, options: CatalogSortOrder.catalogChoices, current: sortOrder)
+                        catalogSortMenu
                     } else {
                         sortMenu(selection: $fitsSortOrderRaw, options: CatalogSortOrder.fitsChoices,
                                  current: fitsSortOrder)
@@ -261,6 +268,12 @@ struct ProjectListView: View {
                                         onSelect: { selectProject(project, modifiers: $0) }
                                     )
                                     .equatable()
+                                    .onGeometryChange(for: CGRect?.self) { proxy in
+                                        listSelection?.projectID == project.id
+                                            ? proxy.frame(in: .named(KeyStepFrames.space)) : nil
+                                    } action: { frame in
+                                        if let frame { keyStepFrames.selected = (project.id, frame) }
+                                    }
                                     .contextMenu {
                                         catalogContextMenu(for: project, batch: batchProjects)
                                     }
@@ -274,6 +287,19 @@ struct ProjectListView: View {
                             }
                         }
                         .quietScrollBars()
+                        .coordinateSpace(name: KeyStepFrames.space)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                            keyStepFrames.viewport = $0
+                        }
+                        .background(ListArrowKeys { moveSelection(by: $0) })
+                        .task(id: keyStepID) {
+                            // Scroll only when the new row is off screen (or
+                            // not drawn yet): to the edge it moved toward.
+                            guard let id = keyStepID else { return }
+                            try? await Task.sleep(nanoseconds: 30_000_000)
+                            guard !keyStepFrames.shows(id) else { return }
+                            proxy.scrollTo(id, anchor: keyStepDelta > 0 ? .bottom : .top)
+                        }
                         // A jump from outside the list (a repo picked in Search,
                         // a capture that is already shelved): scrolled once this
                         // list is on screen, also when the jump rebuilt it.
@@ -540,11 +566,29 @@ struct ProjectListView: View {
         if let id = state.selected {
             listSelection = .project(id)
         }
+        // A click in the list takes the keyboard from the sidebar (or a
+        // field), so Up and Down then move through the list, as in Finder.
+        NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
     private func clearBatchSelection() {
         batchSelection.removeAll()
         batchAnchor = nil
+    }
+
+    /// Up or Down: select the row before or after, like a plain click (the
+    /// batch is dropped), and scroll it into view.
+    private func moveSelection(by delta: Int) -> Bool {
+        let ids = filteredProjects.map(\.id)
+        guard let next = CatalogBatchClick.step(from: listSelection?.projectID, by: delta, in: ids) else {
+            return false
+        }
+        clearBatchSelection()
+        batchAnchor = next
+        listSelection = .project(next)
+        keyStepDelta = delta
+        keyStepID = next
+        return true
     }
 
     /// The batch actions, shared by the footer menu and the row context menu so
@@ -655,22 +699,19 @@ struct ProjectListView: View {
             } else if cloningProjectIDs.contains(project.id) {
                 Button("Cloning") {}.disabled(true)
             } else {
-                // The license and its rule beside the clone, as in the
-                // inspector (review L6): a menu item's second line, broken
-                // into short lines so the menu stays narrow. Before macOS 27
-                // a menu item drops the end of a long second line (seen on
-                // macOS 26), so there the lines are grey items of their own.
+                // The license beside the clone in one short line (review L6;
+                // Kika, 18 Dec: "MIT · fine to reuse", the full rule stays in
+                // the inspector): the item's second line. Before macOS 27 a
+                // menu item can drop the end of its second line (seen on
+                // macOS 26), so there it is a grey item of its own.
                 if #available(macOS 27, *) {
                     Button { cloneProject(project) } label: {
                         Text("Clone Repo")
-                        Text(LicenseGroup.cloneMenuLines(for: project.license))
+                        Text(LicenseGroup.menuLine(for: project.license))
                     }
                 } else {
                     Button("Clone Repo") { cloneProject(project) }
-                    ForEach(Array(LicenseGroup.cloneMenuLines(for: project.license)
-                        .split(separator: "\n").enumerated()), id: \.offset) { line in
-                        Button(String(line.element)) {}.disabled(true)
-                    }
+                    Button(LicenseGroup.menuLine(for: project.license)) {}.disabled(true)
                 }
             }
         }
@@ -812,6 +853,7 @@ struct ProjectListView: View {
             guard saveOrRollBack() else { return }
             statusNotice = "Moved \(moving.count) \(noun) to \(shelf.displayName). A backup was saved."
             clearBatchSelection()
+            selectRowAfterMove(visibleBefore: visible.map(\.id))
             return
         }
         guard let id = targets.first,
@@ -819,6 +861,17 @@ struct ProjectListView: View {
         guard project.status != shelf else { return }
         guard setShelf(shelf, for: project) else { return }
         statusNotice = "Moved \(project.name) to \(shelf.displayName)."
+        selectRowAfterMove(visibleBefore: visible.map(\.id))
+    }
+
+    /// A move that took the selected repo off this list selects the row that
+    /// took its place, so the inspector and the next ⌘T / ⌘Y follow the list.
+    private func selectRowAfterMove(visibleBefore: [UUID]) {
+        let current = listSelection?.projectID
+        let next = CatalogBatchClick.selectionAfterMove(selected: current, before: visibleBefore,
+                                                        after: filteredProjects.map(\.id))
+        guard next != current else { return }
+        listSelection = next.map { .project($0) }
     }
 
     private func cloneProject(_ project: ToolProject) {
@@ -1263,7 +1316,7 @@ struct ProjectListView: View {
         let bySearch = debouncedSearchText.isEmpty
             ? bySidebar
             : bySidebar.filter { $0.matchesSearch(debouncedSearchText) }
-        return sortOrder.sorted(bySearch)
+        return catalogSort.sorted(bySearch)
     }
 
     /// The list has repos, but none in the picked language (or with the UI mark).
@@ -1282,7 +1335,40 @@ struct ProjectListView: View {
         .padding(.horizontal, 24)
     }
 
-    /// Header control to pick how the list is ordered (Recently Added / Name / Stars).
+    /// The catalog list's Sort button: what to sort by, then which way, with
+    /// the direction's words following the field (Kika, 18 Dec).
+    private var catalogSortMenu: some View {
+        let current = catalogSort
+        return Menu {
+            Picker("Sort by", selection: $sortField) {
+                ForEach(CatalogSort.Field.allCases) { field in
+                    Label(field.displayName, systemImage: field.icon).tag(field)
+                }
+            }
+            .pickerStyle(.inline)
+            Picker("Direction", selection: $sortDirection) {
+                // Words only: "A to Z" with a down arrow read the wrong way
+                // round (review 18 Dec).
+                ForEach(CatalogSort.Direction.allCases) { direction in
+                    Text(current.field.label(direction)).tag(direction)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            // The order in words when it is not the default, as the Language
+            // button names its filter (review 18 Dec).
+            SortMenuLabel(text: current.field == CatalogSort.standard.field
+                          && current.direction == CatalogSort.standard.direction ? nil : current.summary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Sort: \(current.summary)")
+        .accessibilityLabel("Sort: \(current.summary)")
+        .titlebarClickable()
+    }
+
+    /// A fits list's Sort button (Best Fit first); its order is its own.
     private func sortMenu(selection: Binding<String>, options: [CatalogSortOrder],
                           current: CatalogSortOrder) -> some View {
         Menu {
@@ -1478,6 +1564,8 @@ struct ProjectRowView: View, Equatable {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    // Cut to one line: the whole line on hover (review 18 Dec).
+                    .help(GitHubText.clean(project.shortDescription))
                 if let detail = detailLine {
                     Text(detail)
                         .font(.system(size: 10))
@@ -1580,7 +1668,7 @@ struct ProjectRowView: View, Equatable {
                 .scaleEffect(0.7)
                 .help("Cloning…")
         } else if isClonedLocally {
-            Image(systemName: "internaldrive")
+            Image(systemName: SidebarItem.clonedSymbol)
                 .font(.system(size: 12))
                 .foregroundStyle(isBehind ? Color.orange : .secondary)
                 .overlay(alignment: .topTrailing) {
@@ -1627,11 +1715,26 @@ private struct CatalogEventHandlers: ViewModifier {
 
 /// The Sort button's icon, with its own hover state.
 private struct SortMenuLabel: View {
+    var text: String? = nil
     @State private var isHovering = false
 
     var body: some View {
-        HeaderMenuIconImage(systemImage: "arrow.up.arrow.down", isHovering: isHovering)
-            .headerIconHover($isHovering)
+        HStack(spacing: 4) {
+            HeaderMenuIconImage(systemImage: "arrow.up.arrow.down", isHovering: isHovering)
+            if let text {
+                Text(text)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(ShelfTheme.ink.opacity(isHovering ? HeaderIconImage.hover : HeaderIconImage.rest))
+                    .lineLimit(1)
+                    .padding(.trailing, 6)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color.primary.opacity(text == nil ? 0 : 0.06))
+        )
+        .contentShape(Rectangle())
+        .headerIconHover($isHovering)
     }
 }
 
@@ -1728,5 +1831,71 @@ private struct ColumnEdgeReader: NSViewRepresentable {
         }
 
         deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
+    }
+}
+
+/// Up and Down arrows for the repo list (review 18 Dec): only in the catalog
+/// window, with no sheet open and no text field, sidebar or other list
+/// holding the keyboard, so they never steal a key from a field or the sidebar.
+private struct ListArrowKeys: NSViewRepresentable {
+    let onMove: (Int) -> Bool
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.onMove = onMove
+        return view
+    }
+
+    func updateNSView(_ view: MonitorView, context: Context) {
+        view.onMove = onMove
+    }
+
+    final class MonitorView: NSView {
+        var onMove: ((Int) -> Bool)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let delta = self.delta(for: event) else { return event }
+                return (self.onMove?(delta) ?? false) ? nil : event
+            }
+        }
+
+        private func delta(for event: NSEvent) -> Int? {
+            // Arrow keys carry the function and keypad flags themselves.
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                .subtracting([.function, .numericPad])
+            guard mods.isEmpty,
+                  let window, event.window === window,
+                  window.attachedSheet == nil,
+                  !(window.firstResponder is NSText),
+                  !(window.firstResponder is NSTableView)
+            else { return nil }
+            switch event.keyCode {
+            case 125: return 1    // Down
+            case 126: return -1   // Up
+            default: return nil
+            }
+        }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+    }
+}
+
+/// The selected row's place in the list's visible part, for Up and Down.
+final class KeyStepFrames {
+    static let space = "catalogList"
+    var viewport: CGFloat = 0
+    var selected: (id: UUID, frame: CGRect)?
+
+    func shows(_ id: UUID) -> Bool {
+        guard let selected, selected.id == id, viewport > 0 else { return false }
+        return selected.frame.minY >= 0 && selected.frame.maxY <= viewport
     }
 }

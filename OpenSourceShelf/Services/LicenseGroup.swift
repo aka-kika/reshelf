@@ -61,53 +61,40 @@ enum LicenseGroup: Equatable {
         return "\(name): \(group.title.lowercased()). \(group.rule)"
     }
 
-    /// The clone line for the right-click menu: each sentence on its own
-    /// lines of about `width` characters, the lines of a sentence evened out,
-    /// so the menu stays narrow (Kika, 12 Dec: "put the licence in new raws
-    /// not 2 long lines").
-    static func cloneMenuLines(for license: String, width: Int = 26) -> String {
-        sentences(of: cloneLine(for: license))
-            .flatMap { evenLines($0, width: width) }
-            .joined(separator: "\n")
+    /// The group's rule in a few words, for the right-click menu.
+    var shortRule: String {
+        switch self {
+        case .permissive: "fine to reuse"
+        case .shareAlike: "reuse only if licenses fit"
+        case .limitedUse: "read and learn only"
+        case .noClearLicense: "read only"
+        }
     }
 
-    /// Splits after ". " so "MIT: permissive." keeps its own line.
-    static func sentences(of text: String) -> [String] {
-        var out: [String] = []
-        var current = ""
-        let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-        for word in words {
-            current += current.isEmpty ? word : " " + word
-            if word.hasSuffix(".") {
-                out.append(current)
-                current = ""
-            }
+    /// The license under Clone Repo in the right-click menu, one short line
+    /// ("MIT · fine to reuse"). The full rule stays in the inspector and in the
+    /// ask before a clone (Kika, 18 Dec: the full rule was too much for a menu).
+    static func menuLine(for license: String) -> String {
+        let group = of(license)
+        let name = displayName(for: license)
+        if group == .noClearLicense, !LicenseInfo.isMissing(license), !isUnclear(license) {
+            return "\(name) · unknown license, \(group.shortRule)"
         }
-        if !current.isEmpty { out.append(current) }
-        return out
+        return "\(name) · \(group.shortRule)"
     }
 
-    /// The fewest lines of at most `width` characters (a longer word gets a
-    /// line of its own), with the words spread so the lines come out even.
-    static func evenLines(_ text: String, width: Int) -> [String] {
-        let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-        guard !words.isEmpty else { return [] }
-        func wrap(_ limit: Int) -> [String] {
-            var lines: [String] = []
-            var line = ""
-            for word in words {
-                if line.isEmpty { line = word }
-                else if line.count + 1 + word.count <= limit { line += " " + word }
-                else { lines.append(line); line = word }
-            }
-            lines.append(line)
-            return lines
-        }
-        let fewest = wrap(width).count
-        let longest = words.map(\.count).max() ?? 0
-        var limit = max(longest, (text.count + fewest - 1) / fewest)
-        while limit < width, wrap(limit).count > fewest { limit += 1 }
-        return wrap(limit)
+    /// The license as people read it: "No license" for none, "Unclear
+    /// license" for GitHub's NOASSERTION or "other", else its own name. The
+    /// inspector and the right-click menu say the same (review 18 Dec).
+    static func displayName(for license: String) -> String {
+        if LicenseInfo.isMissing(license) { return "No license" }
+        if isUnclear(license) { return "Unclear license" }
+        return license.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func isUnclear(_ license: String) -> Bool {
+        let name = license.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return name == "noassertion" || name == "other"
     }
 }
 

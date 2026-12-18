@@ -77,7 +77,7 @@ On Macs with Apple Intelligence, **Capture Assist** can fill in use cases, a not
 - **Three shelves:** **Top Shelf** for keepers, **The Collector** (the default) and **Yard Sale** for maybe or let go. Move a repo with **⌘T**, **⌘Y** or **⌘⇧G**.
 - **Folders for a project:** clone thirty repos for one project and group them (right-click → **Folder**). Folders are separate from categories (what a repo *is*) and shelves (how much you value it). Deleting a folder only ungroups.
 - **Many at once:** **⌘-click** rows (or **⇧-click** a range), then move them to a shelf, add them to a folder, or remove their clones together.
-- **Browse by anything:** shelf, live category list, folders, tags (most used or recently added) or Cloned. Sort by Recently Added, Recently Updated, Name or Most Stars, and filter any list by language or **UI Only**.
+- **Browse by anything:** shelf, live category list, folders, tags (most used or recently added) or Cloned. Sort by Recently Added, Recently Updated, Name or Stars, either way round, and filter any list by language or **UI Only**.
 - **One part at a time:** the menu at the foot of the sidebar shows every section, or only My Repos, Folders, Categories or Tags under the Library.
 - **The UI mark:** right-click a repo whose app looks good and press the brush: the row shows a small brush, the inspector says "You like its look", and **UI Only** (the language menu above the list) filters any list to them.
 

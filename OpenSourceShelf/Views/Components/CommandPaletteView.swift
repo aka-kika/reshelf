@@ -7,6 +7,10 @@ struct CommandPaletteView: View {
     @Binding var searchText: String
     @Binding var selectedProjectID: UUID?
     @Binding var quickCaptureURL: String
+    /// Return with typed words searches the whole catalog, as the palette's
+    /// matches do: the list goes to All Repos first (review 18 Dec: under a
+    /// shelf or folder it landed on "No results").
+    var onSearchEverywhere: () -> Void = {}
 
     @Query(sort: \ToolProject.name) private var allProjects: [ToolProject]
     @State private var query: String = ""
@@ -376,6 +380,7 @@ struct CommandPaletteView: View {
             isPresented = false
         } else {
             RecentSearches.add(trimmed)
+            onSearchEverywhere()
             searchText = trimmed
             isPresented = false
         }

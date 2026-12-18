@@ -129,21 +129,28 @@ if LicenseGroup.of("MIT").confirmsClone || !LicenseGroup.of("GPL-3.0").confirmsC
 if !LicenseGroup.cloneLine(for: "").hasPrefix("No license: Read only.") {
     print("FAIL: clone line: \(LicenseGroup.cloneLine(for: ""))"); failures += 1
 } else { print("PASS: clone line names the license and the rule") }
-// The right-click menu's clone line: short lines, same words (Kika, 12 Dec).
-for raw in ["MIT", "Apache-2.0", "GPL-3.0", "BUSL-1.1", "", "NOASSERTION", "Custom-Thing-1.0"] {
-    let menu = LicenseGroup.cloneMenuLines(for: raw)
-    let lines = menu.split(separator: "\n").map(String.init)
-    let sameWords = lines.joined(separator: " ") == LicenseGroup.cloneLine(for: raw)
-    let longest = lines.map(\.count).max() ?? 0
-    if sameWords && longest <= 26 && lines.count >= 2 {
-        print("PASS: menu lines for \"\(raw)\" (\(lines.count) lines, longest \(longest))")
+// The right-click menu's clone line: one short line (Kika, 18 Dec).
+for (raw, want) in [("MIT", "MIT · fine to reuse"),
+                    ("Apache-2.0", "Apache-2.0 · fine to reuse"),
+                    ("GPL-3.0", "GPL-3.0 · reuse only if licenses fit"),
+                    ("BUSL-1.1", "BUSL-1.1 · read and learn only"),
+                    ("", "No license · read only"),
+                    ("NOASSERTION", "Unclear license · read only"),
+                    ("Custom-Thing-1.0", "Custom-Thing-1.0 · unknown license, read only")] {
+    let line = LicenseGroup.menuLine(for: raw)
+    if line == want && !line.contains("\n") {
+        print("PASS: menu line for \"\(raw)\": \(line)")
     } else {
-        print("FAIL: menu lines for \"\(raw)\": \(lines)"); failures += 1
+        print("FAIL: menu line for \"\(raw)\": \(line), want \(want)"); failures += 1
     }
 }
-let mitLines = LicenseGroup.cloneMenuLines(for: "MIT").split(separator: "\n").map(String.init)
-if mitLines.first == "MIT: permissive." && mitLines.count == 5 {
-    print("PASS: MIT reads \(mitLines)")
-} else { print("FAIL: MIT reads \(mitLines)"); failures += 1 }
+// The inspector's license name in plain words (review 18 Dec).
+for (raw, want) in [("MIT", "MIT"), ("", "No license"), ("none", "No license"),
+                    ("NOASSERTION", "Unclear license"), ("other", "Unclear license"),
+                    (" GPL-3.0 ", "GPL-3.0")] {
+    let name = LicenseGroup.displayName(for: raw)
+    if name == want { print("PASS: display name for \"\(raw)\": \(name)") }
+    else { print("FAIL: display name for \"\(raw)\": \(name), want \(want)"); failures += 1 }
+}
 if failures == 0 { print("LicenseLookup: all passed") } else { print("LicenseLookup: \(failures) failed") }
 exit(failures == 0 ? 0 : 1)

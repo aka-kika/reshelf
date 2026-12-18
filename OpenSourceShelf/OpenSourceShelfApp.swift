@@ -316,6 +316,8 @@ struct OpenSourceShelfApp: App {
         // Carry over data from the previous "OpenSourceShelf" name. Must run
         // before any DB/UserDefaults access below.
         LegacyNameMigration.runIfNeeded()
+        // The old one-choice sort becomes a field and a direction (18 Dec).
+        CatalogSort.migrateIfNeeded()
 
         #if DEBUG
         Self.runDebugCommandIfRequested()

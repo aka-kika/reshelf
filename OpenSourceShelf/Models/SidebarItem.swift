@@ -68,15 +68,18 @@ enum SidebarItem: String, Identifiable, CaseIterable {
 
     /// The Git logomark asset (the All Repos row; `GitLogomarkIcon` draws it).
     static let gitLogomarkAsset = "GitLogomark"
+    /// A copy on this Mac: the sidebar row, the list row and the inspector
+    /// (Kika, 18 Dec; it was a drive).
+    static let clonedSymbol = "laptopcomputer.and.arrow.down"
 
     var icon: String {
         switch self {
         // The row draws the Git logomark instead (`GitLogomarkIcon`).
         case .allProjects: SidebarItem.gitLogomarkAsset
         case .topShelf: ProjectStatus.topShelf.sfSymbol
-        case .collector: "square.stack.3d.up"
-        case .yardSale: "tag"
-        case .cloned: "internaldrive"
+        case .collector: ProjectStatus.collector.sfSymbol
+        case .yardSale: ProjectStatus.yardSale.sfSymbol
+        case .cloned: SidebarItem.clonedSymbol
         // The row draws the owl glyph instead (`ReshelfOwlGlyph`).
         case .reshelfed: "checkmark.seal"
         case .databaseTools: "cylinder"

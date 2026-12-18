@@ -268,6 +268,13 @@
 			path = "OpenSourceShelf/Services/AgentInbox.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		CSDR1F001234567890ABCDE01 /* CatalogSort.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "CatalogSort.swift";
+			path = "OpenSourceShelf/Models/CatalogSort.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		CSRT1F001234567890ABCDE01 /* CatalogSortOrder.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -462,6 +469,13 @@
 			lastKnownFileType = sourcecode.swift;
 			name = "ListFilter.swift";
 			path = "OpenSourceShelf/Services/ListFilter.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		ADLK1F001234567890ABCDE01 /* AddLink.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "AddLink.swift";
+			path = "OpenSourceShelf/Services/AddLink.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		USIN1F001234567890ABCDE01 /* UsedInbox.swift */ = {
@@ -679,6 +693,7 @@
 				LIVE1F001234567890ABCDE01 /* LiveProject.swift */,
 				LFMN1F001234567890ABCDE01 /* LanguageFilterMenu.swift */,
 				LFLT1F001234567890ABCDE01 /* ListFilter.swift */,
+				ADLK1F001234567890ABCDE01 /* AddLink.swift */,
 				USIN1F001234567890ABCDE01 /* UsedInbox.swift */,
 				FINB1F001234567890ABCDE01 /* FitsInbox.swift */,
 				LGRP1F001234567890ABCDE01 /* LicenseGroup.swift */,
@@ -704,6 +719,7 @@
 				PF1F9CCDB8530674FF3D5952 /* MyRepo.swift */,
 				DUPM1F001234567890ABCDE01 /* DuplicateMerge.swift */,
 				CSAV1F001234567890ABCDE01 /* CatalogSave.swift */,
+				CSDR1F001234567890ABCDE01 /* CatalogSort.swift */,
 				CSRT1F001234567890ABCDE01 /* CatalogSortOrder.swift */,
 				AGIN1F001234567890ABCDE01 /* AgentInbox.swift */,
 				SKCP1F001234567890ABCDE01 /* SkillCopyPath.swift */,
@@ -968,6 +984,10 @@
 			isa = PBXBuildFile;
 			fileRef = AGIN1F001234567890ABCDE01;
 		};
+		CSDR1B001234567890ABCDE01 /* CatalogSort.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = CSDR1F001234567890ABCDE01;
+		};
 		CSRT1B001234567890ABCDE01 /* CatalogSortOrder.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = CSRT1F001234567890ABCDE01;
@@ -991,6 +1011,10 @@
 		LFLT1B001234567890ABCDE01 /* ListFilter.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = LFLT1F001234567890ABCDE01;
+		};
+		ADLK1B001234567890ABCDE01 /* AddLink.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = ADLK1F001234567890ABCDE01;
 		};
 		USIN1B001234567890ABCDE01 /* UsedInbox.swift in Sources */ = {
 			isa = PBXBuildFile;
@@ -1196,6 +1220,7 @@
 				LIVE1B001234567890ABCDE01 /* LiveProject.swift in Sources */,
 				LFMN1B001234567890ABCDE01 /* LanguageFilterMenu.swift in Sources */,
 				LFLT1B001234567890ABCDE01 /* ListFilter.swift in Sources */,
+				ADLK1B001234567890ABCDE01 /* AddLink.swift in Sources */,
 				USIN1B001234567890ABCDE01 /* UsedInbox.swift in Sources */,
 				FINB1B001234567890ABCDE01 /* FitsInbox.swift in Sources */,
 				LGRP1B001234567890ABCDE01 /* LicenseGroup.swift in Sources */,
@@ -1206,6 +1231,7 @@
 				THEM1B001234567890ABCDE01 /* ShelfTheme.swift in Sources */,
 				DUPM1B001234567890ABCDE01 /* DuplicateMerge.swift in Sources */,
 				CSAV1B001234567890ABCDE01 /* CatalogSave.swift in Sources */,
+				CSDR1B001234567890ABCDE01 /* CatalogSort.swift in Sources */,
 				CSRT1B001234567890ABCDE01 /* CatalogSortOrder.swift in Sources */,
 				AGIN1B001234567890ABCDE01 /* AgentInbox.swift in Sources */,
 				SKCP1B001234567890ABCDE01 /* SkillCopyPath.swift in Sources */,

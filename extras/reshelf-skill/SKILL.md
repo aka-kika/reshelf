@@ -75,6 +75,11 @@ app's catalog: the lines go to `~/reshelf/fits-inbox.jsonl`, `fits` leaves them 
 once, and reshelf hides them in its own list the next time its window is active (the
 user can show them again there).
 
+Under a repo in `find` and `fits`, `note: ...` is the user's own note (Why I Saved This in
+the app), on one line: why they kept it, often the idea they had for it. Read it before you
+pick: it can say what the repo is for in their eyes better than its description. Agents
+never write it.
+
 Two marks the user sets in the app show under a repo in `find` and `fits`:
 
 - `UI: you like its UI` (the brush in the app): they like how its app looks. When the
@@ -87,9 +92,9 @@ Two marks the user sets in the app show under a repo in `find` and `fits`:
   that already worked in one of their projects is a safer pick for the next one.
 
 `find` prints, per repo: category, the **date it was added**, `CLONED` + path or
-`not cloned` + GitHub URL, a **license note**, and tags. It reads the app's catalog
+`not cloned` + GitHub URL, a **license note**, tags, and their note. It reads the app's catalog
 read-only (live store, or the newest JSON backup). Search terms match name, tags,
-category, description, notes and use cases. Use several short terms ("markdown editor
+category, description, their note, notes and use cases. Use several short terms ("markdown editor
 swiftui"), not a sentence.
 
 Results are ordered by how well they match the terms, then by **most recently added**
@@ -258,6 +263,11 @@ source**, not memory of its API:
   `shelf.py fits <repo> --hide` / `--used` for fits you checked (`--hide` only hides;
   `--used` records the borrowing exactly as `used` does, thank-you line included, then
   hides the fit).
+- **Saving a repo they asked you to save** goes through the app's link, never the store:
+  `open "reshelf://add?url=<GitHub URL>&note=<their words, URL-encoded>"`. It lands in
+  The Collector. `note` is optional and only ever their own words from this conversation
+  (why they save it, an idea they had), never your summary. A repo already on the shelf
+  stays as it is and gets the note added below its note. Nothing is cloned.
 - **Never set `RESHELF_HOME` or `RESHELF_CLONE_ROOT`.** They are for tests: the app reads
   only `~/reshelf`, so lines written elsewhere are never applied.
 - **Never star a repo on GitHub without the user's yes.**

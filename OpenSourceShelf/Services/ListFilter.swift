@@ -57,6 +57,14 @@ struct ListFilter: Equatable {
         var uiCount = 0
     }
 
+    /// Whether this filter lets one repo through (a jump to a repo clears a
+    /// filter that would hide it, review 18 Dec).
+    func keeps(_ project: ToolProject, facts: [String: RepoFacts]) -> Bool {
+        let lang = Self.language(of: project, facts: facts)
+        let langOK = language.isEmpty || lang.caseInsensitiveCompare(language) == .orderedSame
+        return langOK && (!uiOnly || project.likesUI)
+    }
+
     func evaluate(_ projects: [ToolProject], facts: [String: RepoFacts]) -> Outcome {
         var out = Outcome()
         var counts: [String: Int] = [:]

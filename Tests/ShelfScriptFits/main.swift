@@ -16,7 +16,11 @@ for (name, link, shelf, license) in [
     let project = ToolProject(name: name, shortDescription: "\(name) desc", githubURL: link,
                               category: "macOS", status: shelf, license: license)
     // Round 3: the UI mark and Reshelfed in.
-    if name == "Mole" { project.likesUI = true }
+    if name == "Mole" {
+        project.likesUI = true
+        // Her own words (Why I Saved This), two lines: find and fits print them on one.
+        project.personalNote = "Kept for the\ncleanup ideas"
+    }
     if name == "uninstally" { project.usedIn = ["Sipple"] }
     ctx.insert(project)
 }

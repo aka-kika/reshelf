@@ -29,9 +29,6 @@ struct InspectView: View {
     @State private var isPulling = false
     @ObservedObject private var cloneEdits = CloneEditsStore.shared
     @State private var isConfirmingDelete = false
-    @State private var didCopyLink = false
-    /// The pending reset of the checkmark; a second copy starts it again.
-    @State private var copyReset: Task<Void, Never>?
 
     private var currentFolder: CatalogFolder? {
         guard let id = project.folderID else { return nil }
@@ -318,7 +315,11 @@ struct InspectView: View {
                     }
                 }
             }
-            if !project.stars.isEmpty || !project.license.isEmpty {
+            // A GitHub repo always says its license, in plain words: an empty
+            // one is "No license", NOASSERTION is "Unclear license" (review
+            // 18 Dec). The category shows even without stars or a license.
+            let showsLicense = !project.license.isEmpty || hasGitHubURL
+            if !project.stars.isEmpty || showsLicense || !project.category.isEmpty {
                 HStack(spacing: 6) {
                     if !project.stars.isEmpty {
                         HStack(spacing: 3) {
@@ -329,17 +330,20 @@ struct InspectView: View {
                                 .font(.system(size: 11))
                         }
                     }
-                    if !project.stars.isEmpty && !project.license.isEmpty {
+                    if !project.stars.isEmpty && showsLicense {
                         Text("·").foregroundStyle(.secondary)
                     }
-                    if !project.license.isEmpty {
-                        Text(project.license)
+                    if showsLicense {
+                        Text(LicenseGroup.displayName(for: project.license))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
+                            .help(project.license.isEmpty ? "GitHub found no license" : project.license)
                         LicenseInfoButton(license: project.license)
                     }
                     if !project.category.isEmpty {
-                        Text("·").foregroundStyle(.secondary)
+                        if !project.stars.isEmpty || showsLicense {
+                            Text("·").foregroundStyle(.secondary)
+                        }
                         Text(project.category)
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
@@ -384,9 +388,9 @@ struct InspectView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 sectionTitle("Local Copy")
-                // Same disk icon the list row shows, orange when the clone is behind.
+                // Same Cloned icon the list row shows, orange when the clone is behind.
                 if CatalogCloneService.isCloned(project) {
-                    Image(systemName: "internaldrive")
+                    Image(systemName: SidebarItem.clonedSymbol)
                         .font(.system(size: 11))
                         .foregroundStyle(cloneIsBehind ? Color.orange : .secondary)
                         .help(cloneIsBehind ? "Updates available — pull to update" : "Cloned to disk")
@@ -686,8 +690,9 @@ struct InspectView: View {
         .padding(.vertical, 3)
     }
 
-    /// The GitHub link as owner/repo in full, never cut, with a copy button
-    /// (Kika's look, 29 Nov: the cut https://github.com/ hid the owner).
+    /// The GitHub link as owner/repo in full, never cut (Kika's look, 29 Nov: the
+    /// cut https://github.com/ hid the owner). Copy is in its right-click menu; the
+    /// copy button beside it was removed (Kika, 18 Dec).
     private var githubRow: some View {
         let link = project.githubURL
         let shown = GitHubRepositoryURL.ownerAndRepo(from: link).map { "\($0.owner)/\($0.repo)" } ?? link
@@ -704,33 +709,11 @@ struct InspectView: View {
                 .help(link)
                 .contextMenu {
                     Button("Open", action: open)
-                    Button("Copy Link") { copyLink(link) }
+                    Button("Copy Link") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(link, forType: .string)
+                    }
                 }
-            // Beside the link it copies (look review).
-            Button {
-                copyLink(link)
-            } label: {
-                Image(systemName: didCopyLink ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16, height: 14)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Copy the GitHub link")
-            .accessibilityLabel(didCopyLink ? "Link copied" : "Copy the GitHub link")
-        }
-    }
-
-    private func copyLink(_ link: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(link, forType: .string)
-        didCopyLink = true
-        copyReset?.cancel()
-        copyReset = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled else { return }
-            didCopyLink = false
         }
     }
 
@@ -861,26 +844,42 @@ struct EmptyInspectorView: View {
 /// disk shows the same alert as every other save.
 private struct PersonalNoteSection: View {
     @Bindable var project: ToolProject
-    @State private var isExpanded = false
+    /// Open when it holds her words, folded when empty (review 18 Dec: the one
+    /// part of a repo that is hers sat behind a click on every repo).
+    @State private var isExpanded: Bool
+    /// Typed since the last save: picking another repo while typing removes
+    /// this view before the field loses focus, so it saves on the way out.
+    @State private var isEdited = false
     @FocusState private var noteFocused: Bool
+
+    init(project: ToolProject) {
+        self.project = project
+        _isExpanded = State(initialValue: !project.personalNote.isEmpty)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
                 withAnimation(.easeInOut(duration: 0.15)) { isExpanded.toggle() }
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                // The same heading as every section (10.5 semibold capitals),
+                // the fold arrow at the end of the line (9b72, 18 Dec).
+                HStack(spacing: 6) {
                     Text("Why I saved this")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .textCase(.uppercase)
                     if !isExpanded, !project.personalNote.isEmpty {
-                        Image(systemName: "text.alignleft")
-                            .font(.system(size: 9))
+                        Image(systemName: "text.menu")
+                            .font(.system(size: 10))
+                            .help("Has a note")
                     }
                     Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
-                .foregroundStyle(ShelfTheme.muted)
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 2)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -889,11 +888,14 @@ private struct PersonalNoteSection: View {
                 TextEditor(text: $project.personalNote)
                     .focused($noteFocused)
                     .onChange(of: noteFocused) { _, focused in
-                        guard !focused, let context = project.modelContext else { return }
-                        CatalogSave.save(context, "why you saved \(project.name)")
+                        guard !focused else { return }
+                        saveNote()
                     }
+                    .onChange(of: project.personalNote) { isEdited = true }
+                    .onDisappear { if isEdited { saveNote() } }
                     .font(.system(size: 12))
                     .scrollContentBackground(.hidden)
+                    .scrollIndicators(.never)
                     .frame(minHeight: 54)
                     .padding(6)
                     .background(
@@ -902,7 +904,7 @@ private struct PersonalNoteSection: View {
                     )
                     .overlay(alignment: .topLeading) {
                         if project.personalNote.isEmpty {
-                            Text("The reason you cloned this — future you will thank you.")
+                            Text("The reason you saved this — future you will thank you.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.tertiary)
                                 .padding(.top, 12)
@@ -912,6 +914,12 @@ private struct PersonalNoteSection: View {
                     }
             }
         }
+    }
+
+    private func saveNote() {
+        guard let context = project.modelContext else { return }
+        isEdited = false
+        CatalogSave.save(context, "why you saved \(project.name)")
     }
 }
 

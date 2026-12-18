@@ -256,8 +256,9 @@ enum CaptureError: LocalizedError {
 }
 
 /// Saves a repo handed over by another app through `reshelf://add?url=<github url>`
-/// (another app's "Send to reshelf" button). Same steps as Quick Capture's Save,
-/// without the sheet: dedupe, fetch from GitHub, classify, land in The Collector.
+/// (another app's "Send to reshelf" button), with an optional `note=` (see `AddLink`).
+/// Same steps as Quick Capture's Save, without the sheet: dedupe, fetch from GitHub,
+/// classify, land in The Collector. A repo already on the shelf only gets the note.
 @MainActor
 enum LinkCaptureService {
     enum Outcome {
@@ -266,21 +267,12 @@ enum LinkCaptureService {
         case failed(String)
     }
 
-    /// The GitHub URL inside `reshelf://add?url=…`, or nil for any other link.
-    static func githubURL(from link: URL) -> String? {
-        guard link.scheme?.lowercased() == "reshelf",
-              link.host?.lowercased() == "add",
-              let raw = URLComponents(url: link, resolvingAgainstBaseURL: false)?
-                .queryItems?.first(where: { $0.name == "url" })?.value,
-              !GitHubRepositoryURL.dedupKey(for: raw).isEmpty else { return nil }
-        return raw
-    }
-
-    static func capture(_ url: String, context: ModelContext) async -> Outcome {
+    static func capture(_ link: AddLink, context: ModelContext) async -> Outcome {
+        let url = link.url
         let key = GitHubRepositoryURL.dedupKey(for: url)
         let existing = (try? context.fetch(FetchDescriptor<ToolProject>())) ?? []
         if let dup = existing.first(where: { GitHubRepositoryURL.dedupKey(for: $0.githubURL) == key }) {
-            return .duplicate(dup)
+            return addNote(link.note, to: dup, context: context)
         }
 
         let info: GitHubRepoInfo
@@ -294,7 +286,7 @@ enum LinkCaptureService {
         // then both fetches finish and both insert. Check again after the fetch.
         let again = (try? context.fetch(FetchDescriptor<ToolProject>())) ?? []
         if let dup = again.first(where: { GitHubRepositoryURL.dedupKey(for: $0.githubURL) == key }) {
-            return .duplicate(dup)
+            return addNote(link.note, to: dup, context: context)
         }
 
         let name = info.fullName?.components(separatedBy: "/").last ?? url
@@ -315,6 +307,7 @@ enum LinkCaptureService {
             license: info.licenseText,
             stars: info.stars.map(GitHubRepoInfo.formattedStars) ?? "",
             tags: topics,
+            personalNote: link.note ?? "",
             lastUpdatedDate: info.pushedAt.flatMap(GitHubDate.parse),
             isLocalFirst: topics.contains("local-first"),
             isSelfHosted: topics.contains("self-hosted")
@@ -337,5 +330,20 @@ enum LinkCaptureService {
             Task { await CaptureAssistService.fillIfNeeded(project, context: context) }
         }
         return .added(project)
+    }
+
+    /// The same link again: the repo stays as it is and only takes the note.
+    private static func addNote(_ note: String?, to project: ToolProject,
+                                context: ModelContext) -> Outcome {
+        guard let note else { return .duplicate(project) }
+        let merged = AddLink.noteAdding(note, to: project.personalNote)
+        guard merged != project.personalNote else { return .duplicate(project) }
+        let before = project.personalNote
+        project.personalNote = merged
+        guard CatalogSave.save(context, project.name) else {
+            project.personalNote = before
+            return .failed("Couldn't save the note for \(project.name). Check that the disk has free space.")
+        }
+        return .duplicate(project)
     }
 }
