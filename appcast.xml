@@ -3,13 +3,13 @@
     <channel>
         <title>reshelf</title>
         <item>
-            <title>1.19.0</title>
-            <pubDate>Mon, 21 Dec 2026 04:00:57 +0200</pubDate>
-            <sparkle:version>58</sparkle:version>
-            <sparkle:shortVersionString>1.19.0</sparkle:shortVersionString>
+            <title>1.20.0</title>
+            <pubDate>Mon, 21 Dec 2026 15:14:57 +0200</pubDate>
+            <sparkle:version>59</sparkle:version>
+            <sparkle:shortVersionString>1.20.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:releaseNotesLink>https://aka-kika.github.io/reshelf/reshelf-1.19.0.html</sparkle:releaseNotesLink>
-            <enclosure url="https://github.com/aka-kika/reshelf/releases/download/v1.19.0/reshelf-1.19.0.zip" length="10537481" type="application/octet-stream" sparkle:edSignature="WXgltkiB9AarJ82/mqqTPTKR/1Sa9cCGsEbih452MEl1bJUk9xr1hyAy2d9mOzkiyCCkhZ6a+B/GMPE7c0BoCA=="/>
+            <sparkle:releaseNotesLink>https://aka-kika.github.io/reshelf/reshelf-1.20.0.html</sparkle:releaseNotesLink>
+            <enclosure url="https://github.com/aka-kika/reshelf/releases/download/v1.20.0/reshelf-1.20.0.zip" length="10642079" type="application/octet-stream" sparkle:edSignature="Bdw2URJ6JkRfDt3q13kTlWSfE1AOwnnoXdYwYu7nT4lgbYvzNgbNJFoUp/w8Cwye1u74jmkhOffKCvsk90NzAQ=="/>
         </item>
     </channel>
 </rss>
