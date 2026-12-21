@@ -5,6 +5,11 @@ import AppKit
 // Uses mouseDragged: directly — no SwiftUI gesture competition with NavigationSplitView.
 // Reports isDragging so the caller can apply a blur during resize to mask text reflow.
 struct ResizeDivider: NSViewRepresentable {
+    /// The grab room, and where in it the line is drawn: 4 over the list, 4
+    /// over the inspector.
+    static let width: CGFloat = 8
+    static let lineX: CGFloat = 3
+
     @Binding var width: CGFloat
     @Binding var isDragging: Bool
     let minWidth: CGFloat
@@ -76,8 +81,15 @@ final class ResizeDividerNSView: NSView {
         coordinator?.isDragging.wrappedValue = false
     }
 
+    /// The column line, inside the grab room (see `ResizeDivider.lineX`);
+    /// the rest is clear.
+    /// Solid, the separator over the list's color: it lies on the table's own
+    /// edge line, and two see-through lines on one point read brighter.
     override func draw(_ dirtyRect: NSRect) {
+        let line = NSRect(x: ResizeDivider.lineX, y: 0, width: 1, height: bounds.height)
+        ShelfTheme.tableNS.setFill()
+        line.fill()
         NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
+        line.fill(using: .sourceOver)
     }
 }

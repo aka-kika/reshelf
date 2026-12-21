@@ -6,13 +6,16 @@ import SwiftData
 ///
 /// Only what GitHub owns is overwritten: star count, license, last activity
 /// date. The description and website are filled only when empty, because the
-/// user may have edited them. Tags, notes, category and shelf are never touched.
+/// user may have edited them; a repo's own Refresh Info (right-click, Kika
+/// 21 Dec) takes GitHub's description too. Tags, notes, category and shelf
+/// are never touched.
 @MainActor
 enum RepoInfoRefreshService {
     struct Result {
         var checked = 0
         var starsChanged = 0
         var licensesChanged = 0
+        var descriptionsChanged = 0
         /// Repos GitHub answered 404 for (deleted, renamed away, or private).
         var notFound: [ToolProject] = []
         var failed = 0
@@ -60,6 +63,7 @@ enum RepoInfoRefreshService {
     /// `progress` gets (done, total) after each repo.
     static func refresh(_ projects: [ToolProject],
                         context: ModelContext,
+                        replacingDescription: Bool = false,
                         progress: @escaping (Int, Int) -> Void = { _, _ in }) async -> Result {
         var result = Result()
         // Plain values cross into the network tasks; the models stay on main.
@@ -91,7 +95,7 @@ enum RepoInfoRefreshService {
                     let asked = urls[fetched.position]
                     if let project = LiveProject.fetch(id, in: context),
                        GitHubRepositoryURL.dedupKey(for: project.githubURL) == GitHubRepositoryURL.dedupKey(for: asked) {
-                        apply(info, to: project, result: &result)
+                        apply(info, to: project, replacingDescription: replacingDescription, result: &result)
                         result.checked += 1
                         refreshed.append((id, asked, info))
                     }
@@ -138,7 +142,8 @@ enum RepoInfoRefreshService {
         }
     }
 
-    private static func apply(_ info: GitHubRepoInfo, to project: ToolProject, result: inout Result) {
+    private static func apply(_ info: GitHubRepoInfo, to project: ToolProject,
+                              replacingDescription: Bool, result: inout Result) {
         if let count = info.stars {
             let stars = GitHubRepoInfo.formattedStars(count)
             if stars != project.stars {
@@ -154,8 +159,10 @@ enum RepoInfoRefreshService {
         if let pushed = info.pushedAt.flatMap(GitHubDate.parse) {
             project.lastUpdatedDate = pushed
         }
-        if project.shortDescription.trimmingCharacters(in: .whitespaces).isEmpty,
-           let description = info.cleanDescription, !description.isEmpty {
+        if let description = info.cleanDescription, !description.isEmpty,
+           project.shortDescription.trimmingCharacters(in: .whitespaces).isEmpty
+            || (replacingDescription && description != project.shortDescription) {
+            result.descriptionsChanged += 1
             project.shortDescription = description
         }
         if project.websiteURL.trimmingCharacters(in: .whitespaces).isEmpty,

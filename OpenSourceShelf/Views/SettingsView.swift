@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage(SidebarTagRanking.modeKey) private var sidebarTagsMode: SidebarTagRanking.Mode = .top
     /// Read so the Sidebar list redraws when the layout is saved.
     @AppStorage(SidebarLayout.storageKey) private var sidebarLayoutJSON = ""
+    @AppStorage(ListColumnLayout.storageKey) private var listColumnsJSON = ""
 
     // Settings > Fits (Project fits, round 2)
     @AppStorage(FitScorer.limitKey) private var fitsLimit = FitScorer.defaultLimit
@@ -37,7 +38,8 @@ struct SettingsView: View {
     static let tabs: [SettingsStrip.Tab] = [
         .init(id: "general", title: "General", symbol: "gearshape"),
         .init(id: "capture", title: "Capture", symbol: "tray.and.arrow.down"),
-        .init(id: "library", title: "Library", symbol: "books.vertical"),
+        // The Git logomark, as All Repos in the sidebar (Kika, 21 Dec).
+        .init(id: "library", title: "Library", symbol: GitLogomarkIcon.assetName),
         .init(id: "layout", title: "Layout", symbol: "sidebar.squares.left"),
         .init(id: "fits", title: "Fits", symbol: "line.3.horizontal.decrease.circle"),
         .init(id: "about", title: "About", symbol: "info.circle"),
@@ -57,6 +59,8 @@ struct SettingsView: View {
     @State private var skillInstallStatus = ""
     @State private var skillSaveStatus = ""
     @State private var isFillingLastUpdated = false
+    /// Settings > Layout's list on show.
+    @State private var layoutPart = "Sidebar"
     @State private var lastUpdatedFillStatus = ""
 
     // Mirrors Sparkle's own preference; the updater stays the source of truth.
@@ -285,7 +289,7 @@ struct SettingsView: View {
                         Button("Choose…") { chooseCloneFolder() }
                     }
                 }
-                Text(CloneLocation.rootURL.path)
+                Text((CloneLocation.rootURL.path as NSString).abbreviatingWithTildeInPath)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -321,11 +325,33 @@ struct SettingsView: View {
         }
     }
 
-    /// The two show, hide and reorder lists: the sidebar's sections and the
-    /// inspector's (their own tab, so no Settings tab scrolls).
+    /// The show, hide and reorder lists: the sidebar's sections, the repo
+    /// table's columns (21 Dec) and the inspector's, left to right as in the
+    /// window. One at a time, picked on top, so each fits the page without
+    /// scrolling (the settings polish, 21 Dec: the Inspector list sat below
+    /// the fold).
     private var layoutTab: some View {
         SettingsPage {
-            SettingsSection("Sidebar", detail: "Show or hide sections. Drag to reorder.") {
+            Picker("Part", selection: $layoutPart) {
+                ForEach(Self.layoutParts, id: \.self) { Text($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 18)
+            switch layoutPart {
+            case "List": listLayoutSection
+            case "Inspector": inspectorLayoutSection
+            default: sidebarLayoutSection
+            }
+        }
+    }
+
+    static let layoutParts = ["Sidebar", "List", "Inspector"]
+
+    @ViewBuilder
+    private var sidebarLayoutSection: some View {
+            SettingsSection("Sidebar sections", detail: "Show or hide each. Drag to reorder.") {
                 let layout = sidebarLayoutJSON.isEmpty ? SidebarLayout() : SidebarLayout.current()
                 ReorderableSectionList(
                     items: layout.order.map { name in
@@ -352,8 +378,47 @@ struct SettingsView: View {
                         .controlSize(.small)
                 }
             }
-            SettingsDivider()
-            SettingsSection("Inspector", detail: "Show or hide sections. Drag to reorder.") {
+    }
+
+    @ViewBuilder
+    private var listLayoutSection: some View {
+            SettingsSection("List columns", detail: "Show or hide each. Drag to reorder.") {
+                if #available(macOS 14.4, *) {
+                    let columns = ListColumnLayout.decode(listColumnsJSON)
+                    ReorderableSectionList(
+                        items: columns.order.compactMap(ListColumn.init(rawValue:)).map { column in
+                            .init(id: column.rawValue, title: column.title, icon: column.icon,
+                                  canHide: !ListColumnLayout.alwaysShown.contains(column.rawValue))
+                        },
+                        isVisible: { !columns.hidden.contains($0) },
+                        setVisible: { name, visible in
+                            var next = columns
+                            next.hidden.removeAll { $0 == name }
+                            if !visible { next.hidden.append(name) }
+                            next.save()
+                        },
+                        move: { dropped, onto in
+                            var next = columns
+                            guard let from = next.order.firstIndex(of: dropped),
+                                  let to = next.order.firstIndex(of: onto) else { return }
+                            next.order.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+                            next.save()
+                        })
+                    if !columns.isDefault {
+                        Button("Reset to Default") { ListColumnLayout().save() }
+                            .controlSize(.small)
+                    }
+                } else {
+                    Text("Needs macOS 14.4 or later. Every column shows.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var inspectorLayoutSection: some View {
+            SettingsSection("Inspector sections", detail: "Show or hide each. Drag to reorder.") {
                 ReorderableSectionList(
                     items: sectionOrder.map { .init(id: $0.rawValue, title: $0.displayName, icon: $0.icon) },
                     isVisible: { id in InspectorSection(rawValue: id).map { settings.isVisible($0) } ?? true },
@@ -373,7 +438,6 @@ struct SettingsView: View {
                         CatalogSave.save(modelContext)
                     })
             }
-        }
     }
 
     /// How Find Fits picks for every repo under My Repos (Kika, round 2).
@@ -774,9 +838,15 @@ private struct SettingsStripButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: tab.symbol)
-                    .font(.system(size: 16, weight: .regular))
-                    .frame(height: 20)
+                Group {
+                    if tab.symbol == GitLogomarkIcon.assetName {
+                        GitLogomarkIcon(size: 16)
+                    } else {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 16, weight: .regular))
+                    }
+                }
+                .frame(height: 20)
                 Text(tab.title)
                     .font(.system(size: 11))
             }
@@ -1260,7 +1330,7 @@ struct GuideView: View {
                          title: "No clear license", text: LicenseGroup.noClearLicense.rule)
                 GuideRow(symbol: ReshelfMarks.uiSymbol, tint: nil,
                          title: "You like its look", text: "Marked for its UI. Agents study these first for design work.")
-                GuideRow(owlTitle: "Reshelfed", text: "Its code went into one of your projects, with a thank-you line.")
+                GuideRow(owlTitle: "Reshelfed", text: "Its code or its idea went into one of your projects, with a thank-you line.")
             }
             SettingsDivider()
             SettingsSection("Licenses", detail: "Cloning to read is fine for every repo. What its license allows is copying its code.") {

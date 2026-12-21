@@ -1,6 +1,6 @@
 ---
 name: reshelf
-description: "Use the user's reshelf shelf, the open-source repos they saved in their reshelf macOS app, as a curated code reference. Looks at their Top Shelf first (cloned source, or the README for ones not cloned yet), then The Collector only if nothing fits, and clones a pick into their clone folder (default ~/reshelf/repos/<Category>/<repo>) only after they say yes. Reach for it BEFORE web searches whenever they point at their own collection: \"look at my shelf\", \"my cloned repos\", \"the references I saved\", \"what have I collected for X\", \"is there something I already have for Y\", or names a collected category. Recommends the best fit, flags license risks, proposes next steps (learn vs. use). NOT for: developing the reshelf app itself, a plain git clone of something not on the shelf, or discovering brand-new projects on the open web."
+description: "Use the open-source repos the user saved in their reshelf app as a code reference: Top Shelf first, then The Collector, with a license check on every pick; clones into ~/reshelf/repos/<Category>/ only after their yes. Use before a web search whenever they point at their own collection or a collected category, and whenever you read code in their clone folder (~/reshelf/repos): a shelf repo whose code or idea shaped the work is recorded with shelf.py used. Not for building the reshelf app, cloning repos not on the shelf, or finding new projects on the web."
 ---
 
 # reshelf: your shelf as a working reference library
@@ -26,6 +26,24 @@ Your job: find the best fit for what they are doing, **Top Shelf first**, read r
 or **use** it. When the pick isn't cloned and they want to go deeper, offer to clone it,
 and clone only after they say yes.
 
+## Record every use: never skip this
+
+When a shelf repo shaped what you built for the user, record it **before you say the work is
+done**. Shaped means you copied or adapted its code, or you took its idea: a pattern, a
+layout, a structure, an approach. A repo you only opened to compare, and then did not
+follow, is not a use.
+
+```bash
+python3 $S/shelf.py used <name> --what "what you took" --idea   # its idea, written your own way
+python3 $S/shelf.py used <name> --what "what you took"          # its code, copied or adapted
+```
+
+Run it inside the project that got the work. This holds however you reached the repo: through
+this skill, or by opening a clone in their clone folder (default `~/reshelf/repos`) on your
+own. The user sees it in the app as **Reshelfed**, and it adds a thank-you line to the
+project. An idea can come from any shelf repo outside the Yard Sale, whatever its license;
+code follows the license rule below (step 7).
+
 ## The tools
 
 `S` is the `scripts` folder beside this SKILL.md: `~/.claude/skills/reshelf/scripts`
@@ -44,6 +62,7 @@ python3 $S/shelf.py fits                         # their own repos under My Repo
 python3 $S/shelf.py fits <repo>                  # shelf repos that fit one of them, with why
 python3 $S/shelf.py fits --here                  # the same for the repo you are working in
 python3 $S/shelf.py used <name> --what "..."      # after borrowing code: thank-you line + record
+python3 $S/shelf.py used <name> --what "..." --idea   # after taking its idea (any license)
         # options: --dry-run (show, write nothing), --project <name> (when the folder's
         # name is not the project's), --compatible (share-alike, only after the user said
         # their project's license allows it)
@@ -51,7 +70,7 @@ python3 $S/shelf.py reshelfed                    # what their projects used, lic
 python3 $S/shelf.py reshelfed --json             # the same as JSON
 python3 $S/shelf.py reshelfed --star <name> --yes   # star on GitHub, ONLY after the user said yes
 python3 $S/shelf.py fits <repo> --hide <name> [--hide <name> ...] --yes   # after checking its fits
-python3 $S/shelf.py fits <repo> --used <name> --what "..." --yes         # a fit you borrowed from
+python3 $S/shelf.py fits <repo> --used <name> --what "..." --yes         # a fit you borrowed from (add --idea for an idea)
 bash    $S/shelf-map.sh ["<Category>" | --all]   # browse what's on disk by category
 ```
 
@@ -68,7 +87,8 @@ pushed off are named in one line at the end, not listed. It never runs a match: 
 **After checking a repo's fits, clear them** so the next session does not read the same
 list again: hide every fit that is not relevant with `fits <repo> --hide <name>` (repeat
 `--hide`; a name hides every listing with it, `owner/repo` picks one), and mark the ones
-whose code went into the project with `fits <repo> --used <name> --what "..."`, run
+whose code or idea went into the project with `fits <repo> --used <name> --what "..."`
+(add `--idea` when only its idea went in), run
 inside that project (it does what `used` does, then hides the fit). Leave the ones worth
 a look later on the list. Both are dry runs until you add `--yes`. They never write the
 app's catalog: the lines go to `~/reshelf/fits-inbox.jsonl`, `fits` leaves them out at
@@ -207,22 +227,27 @@ Close every recommendation by offering both paths:
 If they haven't said which, infer from context (mid-build: likely Use; exploring: likely
 Learn) or ask.
 
-### 7. Say thank you when code is borrowed
+### 7. Record what you used, and say thank you
 
-When code (not only an idea) from a shelf repo goes into their project, run, inside that
-project:
+When a shelf repo's code or idea goes into their project, run, inside that project:
 
 ```bash
-python3 $S/shelf.py used <name> --what "the folder watcher, adapted"
+python3 $S/shelf.py used <name> --what "the folder watcher, adapted"           # code
+python3 $S/shelf.py used <name> --what "the two-pane layout of its settings" --idea   # idea
 ```
 
 It adds one line to the project's `ACKNOWLEDGEMENTS.md` (repo, author, license, what was
-borrowed; the file is made if missing, a repo already thanked gets no second line), and
-records "Reshelfed in <project>" for reshelf, which shows it the next time its window is
-active. `--dry-run` shows both without writing. It follows the license groups: no clear
-license and limited use are refused (that code must not be copied); share-alike stops and
-asks, and goes on with `--compatible` only after the user said their project's license
-allows it.
+borrowed, "idea:" for an idea; the file is made if missing, a repo already thanked gets no
+second line), and records "Reshelfed in <project>" for reshelf, which shows it the next time
+its window is active. `--dry-run` shows both without writing.
+
+- **An idea** (`--idea`): from any shelf repo outside the Yard Sale, whatever its license,
+  because no code is copied. Write it your own way. Code copied later from a repo thanked for
+  its idea gets a line of its own.
+- **Code** follows the license groups: no clear license and limited use are refused (that
+  code must not be copied: take the idea instead and record it with `--idea`); share-alike
+  stops and asks, and goes on with `--compatible` only after the user said their project's
+  license allows it.
 Recording a use never replaces the license check: a permissive notice still travels with
 the copied code. Writing to `~/reshelf/used-inbox.jsonl` yourself is not a way around
 `used`: always record through `used`.
@@ -258,8 +283,8 @@ source**, not memory of its API:
   clone folder (default `~/reshelf/repos`). Updating clones is the app's job.
 - **The writes are `shelf.py clone --yes`, only after the user said yes** in this
   conversation, for that repo (never clone in bulk, never clone "to check"), and
-  `shelf.py used`, only after code was really borrowed into their project (never a direct
-  write to the inbox file), `shelf.py reshelfed --star ... --yes` after their yes, and
+  `shelf.py used`, after a repo's code or idea really went into their project, and every
+  time it did (never a direct write to the inbox file), `shelf.py reshelfed --star ... --yes` after their yes, and
   `shelf.py fits <repo> --hide` / `--used` for fits you checked (`--hide` only hides;
   `--used` records the borrowing exactly as `used` does, thank-you line included, then
   hides the fit).

@@ -1,5 +1,5 @@
 #!/bin/bash
-# A plain click, then a command-click, puts both rows in the batch.
+# The table's selection, split into the batch and the inspector's row.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$here/../../OpenSourceShelf"

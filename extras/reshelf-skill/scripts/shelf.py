@@ -13,14 +13,15 @@
     shelf.py fits <repo> --hide <name> [--hide <name> ...] [--yes]
                                              after checking its fits: hide the ones that do not fit
                                              (dry run without --yes)
-    shelf.py fits <repo> --used <name> --what "what you borrowed" [--yes]
+    shelf.py fits <repo> --used <name> --what "what you borrowed" [--idea] [--yes]
                                              a fit you used: `used` below, then hidden from the list
-    shelf.py used <name-or-github-url> --what "what you borrowed" [--project <name>] [--dry-run] [--compatible]
-                                             after borrowing code: thank-you line in this project's
-                                             ACKNOWLEDGEMENTS.md + "Reshelfed in <project>" in reshelf
-                                             (no clear license or limited use: refused; share-alike: only with
-                                             --compatible, after the user said their project's
-                                             license allows it)
+    shelf.py used <name-or-github-url> --what "what you borrowed" [--idea] [--project <name>] [--dry-run] [--compatible]
+                                             after a shelf repo shaped the work: thank-you line in this
+                                             project's ACKNOWLEDGEMENTS.md + "Reshelfed in <project>" in
+                                             reshelf. --idea: its idea, no code copied (any license).
+                                             Code: no clear license or limited use refused; share-alike
+                                             only with --compatible, after the user said their
+                                             project's license allows it
     shelf.py reshelfed [--json]              every repo their projects used, by project, with its
                                              license and whether the user starred it on GitHub
     shelf.py reshelfed --star <name> [--star <name> ...] [--yes]
@@ -814,9 +815,9 @@ def _shown_fits(repo, by_key, filters=None, facts=None):
 
 
 def _fits_args(args):
-    """(here, wanted, hides, used, what, project, yes, compatible) from the fits arguments."""
+    """(here, wanted, hides, used, what, project, yes, compatible, idea) from the fits arguments."""
     here, yes, hides, used, what, project, rest = False, False, [], [], "", "", []
-    compatible = False
+    compatible, idea = False, False
     i = 0
     while i < len(args):
         a = args[i]
@@ -837,16 +838,18 @@ def _fits_args(args):
             yes = True
         elif a == "--compatible":
             compatible = True
+        elif a == "--idea":
+            idea = True
         elif a.startswith("--"):
             sys.exit(f"Unknown option {a}.")
         else:
             rest.append(a)
         i += 1
-    return here, " ".join(rest).strip(), hides, used, what, project, yes, compatible
+    return here, " ".join(rest).strip(), hides, used, what, project, yes, compatible, idea
 
 
 def cmd_fits(args):
-    here, wanted, hides, used_names, what, project, yes, compatible = _fits_args(args)
+    here, wanted, hides, used_names, what, project, yes, compatible, idea = _fits_args(args)
     if (hides or used_names) and not (wanted or here):
         sys.exit("Say which of their repos: shelf.py fits <repo> --hide <name> (or --here).")
     if used_names and not what.strip():
@@ -893,7 +896,7 @@ def cmd_fits(args):
 
     name = repo["full"].split("/")[-1]
     if hides or used_names:
-        _hide_fits(repo, hides, used_names, what, project, yes, compatible)
+        _hide_fits(repo, hides, used_names, what, project, yes, compatible, idea)
         return
     if repo["last"] is None:
         print(f"{name}: Find Fits has not run yet. It runs only when the user asks, in the "
@@ -955,7 +958,7 @@ def _match_fits(repo, name, by_key):
             or (f["key"] in by_key and by_key[f["key"]]["name"].lower() == name.strip().lower())]
 
 
-def _hide_fits(repo, hides, used_names, what, project, yes, compatible=False):
+def _hide_fits(repo, hides, used_names, what, project, yes, compatible=False, idea=False):
     """--hide / --used: queue the app's own Hide for these fits (fits-inbox.jsonl)."""
     by_key = _catalog_by_key()
     mine = repo["full"]
@@ -979,7 +982,8 @@ def _hide_fits(repo, hides, used_names, what, project, yes, compatible=False):
         for name in dict.fromkeys(used_names):
             keys = {f["key"] for n, f, u in plan if u and n == name}
             for key in keys:
-                extra = (["--project", project] if project else []) + (["--compatible"] if compatible else [])
+                extra = ((["--project", project] if project else []) + (["--compatible"] if compatible else [])
+                         + (["--idea"] if idea else []))
                 print(f"-- used {key}")
                 try:
                     cmd_used([key, "--what", what] + extra + ([] if yes else ["--dry-run"]))
@@ -1016,11 +1020,11 @@ def _hide_fits(repo, hides, used_names, what, project, yes, compatible=False):
         sys.exit(f"{failed} --used record(s) refused (see above); those fits stay on the list.")
 
 
-# --- used (thank-you when code is borrowed) -------------------------------------
+# --- used (thank-you when code or an idea is borrowed) -----------------------------
 
 ACK_FILE = "ACKNOWLEDGEMENTS.md"
 ACK_HEADER = ("# Acknowledgements\n\n"
-              "Open-source code this project borrows, with thanks to its authors.\n\n")
+              "Open-source code and ideas this project borrows, with thanks to their authors.\n\n")
 
 
 def _project_dir():
@@ -1040,13 +1044,14 @@ def _project_name(folder):
     return o[1] if o else os.path.basename(os.path.abspath(folder))
 
 
-def ack_line(owner, repo, license_raw, what):
+def ack_line(owner, repo, license_raw, what, idea=False):
     lic = (license_raw or "").strip() or "license not known"
-    return f"- [{owner}/{repo}](https://github.com/{owner}/{repo}) by {owner}, {lic}: {what.strip()}\n"
+    kind = "idea: " if idea else ""
+    return f"- [{owner}/{repo}](https://github.com/{owner}/{repo}) by {owner}, {lic}: {kind}{what.strip()}\n"
 
 
 def cmd_used(args):
-    what, project, dry, compatible = "", "", False, False
+    what, project, dry, compatible, idea = "", "", False, False, False
     rest = []
     i = 0
     while i < len(args):
@@ -1065,6 +1070,8 @@ def cmd_used(args):
             dry = True
         elif a == "--compatible":
             compatible = True
+        elif a == "--idea":
+            idea = True
         elif a.startswith("--"):
             # A mistyped --dry-run must not write for real.
             sys.exit(f"Unknown option {a}. Nothing was written.")
@@ -1074,7 +1081,7 @@ def cmd_used(args):
     wanted = " ".join(rest).strip()
     if not wanted or not what.strip():
         sys.exit('Usage: shelf.py used <name-or-github-url> --what "what you borrowed" '
-                 "[--project <name>] [--dry-run]\nRun it inside the project that borrowed the code.")
+                 "[--idea] [--project <name>] [--dry-run]\nRun it inside the project the repo helped.")
     _, catalog = load_catalog()
     want_or = owner_repo(wanted) or owner_repo("github.com/" + wanted)
     matches = [p for p in catalog
@@ -1094,32 +1101,41 @@ def cmd_used(args):
                  "Ask the user to move it back to a shelf in the app first if they still want it.")
     k = (p["license"] or "").strip().lower()
     group = license_group(p["license"])
-    if group in ("no clear license", "limited use"):
+    # An idea is not code: no license limits taking it, written your own way.
+    if idea:
+        pass
+    elif group in ("no clear license", "limited use"):
         sys.exit(f"{p['name']}: {license_note(p['license'])}. Its code must not be copied, "
-                 "so nothing was recorded. Take the idea only, written your own way.")
-    if group == "share-alike" and not compatible:
+                 "so nothing was recorded. Take the idea only, written your own way, and "
+                 "record that with --idea.")
+    elif group == "share-alike" and not compatible:
         sys.exit(f"{p['name']}: {license_note(p['license'])}. Nothing was recorded. Ask the user "
                  "whether their project is under a license that allows this code; only after "
                  "their yes, run again with --compatible. If not, take the idea only, written "
-                 "your own way.")
+                 "your own way, and record that with --idea.")
 
     folder = _project_dir()
     if not folder:
-        sys.exit("Run it inside the project that borrowed the code (a git repo); nothing was written.")
+        sys.exit("Run it inside the project the repo helped (a git repo); nothing was written.")
     real = os.path.realpath(folder)
     for off_limits in (RESHELF_HOME, clone_root()):
         base = os.path.realpath(off_limits)
         if real == base or real.startswith(base + os.sep):
             sys.exit(f"{folder} is reshelf's own folder or a shelf clone, not one of the user's projects. "
-                     "Run it inside the project that borrowed the code; nothing was written.")
+                     "Run it inside the project the repo helped; nothing was written.")
     if real == os.path.realpath(HOME):
         sys.exit("That is the home folder, not a project. Run it inside the project; nothing was written.")
     project = project or _project_name(folder)
     ack = os.path.join(folder, ACK_FILE)
-    line = ack_line(o[0], o[1], p["license"], what)
+    line = ack_line(o[0], o[1], p["license"], what, idea=idea)
     existing = open(ack, encoding="utf-8").read() if os.path.exists(ack) else ""
-    already = f"https://github.com/{o[0]}/{o[1]})".lower() in existing.lower()
+    marker = f"https://github.com/{o[0]}/{o[1]})".lower()
+    thanks = [l for l in existing.splitlines() if marker in l.lower()]
+    # One line a repo, but code copied after only its idea was thanked gets a
+    # line of its own: the file says which code came from where (review, 21 Dec).
+    already = bool(thanks) and (idea or any(": idea: " not in l for l in thanks))
     entry = {"repo": f"{o[0]}/{o[1]}", "project": project, "what": what.strip(),
+             "kind": "idea" if idea else "code",
              "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if dry:
         print(f"Dry run. Would add to {ack}:\n  {line.strip()}" if not already
@@ -1141,7 +1157,9 @@ def cmd_used(args):
         fh.write(json.dumps(entry, sort_keys=True) + "\n")
     print(f"Recorded: {p['name']} reshelfed in {project} (reshelf shows it the next time its window "
           "is active).")
-    if group == "permissive":
+    if idea:
+        print("An idea, written your own way: no code was copied, so its license does not limit it.")
+    elif group == "permissive":
         print(f"Keep {p['name']}'s copyright and license notice with the copied code ({p['license']})"
               + (", and its NOTICE file and a note of what you changed." if "apache" in k else "."))
     else:

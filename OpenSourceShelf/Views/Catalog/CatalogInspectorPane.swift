@@ -26,7 +26,7 @@ struct CatalogInspectorPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(ShelfTheme.paper)
+        .background(ShelfTheme.side)
     }
 
     private func whyItFits(for project: ToolProject) -> InspectView.WhyItFits? {

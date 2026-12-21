@@ -316,6 +316,8 @@ struct OpenSourceShelfApp: App {
         // Carry over data from the previous "OpenSourceShelf" name. Must run
         // before any DB/UserDefaults access below.
         LegacyNameMigration.runIfNeeded()
+        // Before any table draws: the repo table's shaded rows in light.
+        TableStripes.install()
         // The old one-choice sort becomes a field and a direction (18 Dec).
         CatalogSort.migrateIfNeeded()
         // The clones folder is read while the store and the window load.
@@ -670,6 +672,8 @@ extension Notification.Name {
     static let toggleInspectorColumn = Notification.Name("toggleInspectorColumn")
     /// Scroll the project list to a row (object: the project's UUID).
     static let revealProjectInList = Notification.Name("revealProjectInList")
+    /// The sidebar row already picked was clicked again: the list goes back to its top.
+    static let scrollListToTop = Notification.Name("scrollListToTop")
     /// A one-line status for the project list (object: the message).
     static let catalogStatusNotice = Notification.Name("catalogStatusNotice")
     static let exportCatalog = Notification.Name("exportCatalog")

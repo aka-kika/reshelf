@@ -207,6 +207,7 @@ struct SidebarView: View {
                 }
             }
             .listStyle(.sidebar)
+            .background(SidebarReclickMonitor())
             .environment(\.sidebarSelected, selection)
             .listSectionSeparator(.hidden, edges: .top)
             .quietScrollBars()
@@ -938,6 +939,67 @@ private struct SidebarPartMenu: View {
             .headerIconHover($isHovering)
             .help("reshelf: what the sidebar shows")
             .accessibilityLabel("Sidebar shows: \(shown == SidebarPart.all ? "All" : shown)")
+        }
+    }
+}
+
+/// A click on the sidebar row that is already picked sends the list back to
+/// its top (Kika, 21 Dec, as in Photka). Read from the mouse-down before the
+/// sidebar handles it, so the picked row is still the one from before the
+/// click; a tap gesture on the rows would get in the way of their selection.
+private struct SidebarReclickMonitor: NSViewRepresentable {
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ view: MonitorView, context: Context) {}
+
+    final class MonitorView: NSView {
+        private var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                self?.check(event)
+                return event
+            }
+        }
+
+        private func check(_ event: NSEvent) {
+            guard let window, event.window === window, event.clickCount == 1,
+                  let table = sidebarTable() else { return }
+            let point = table.convert(event.locationInWindow, from: nil)
+            guard table.visibleRect.contains(point) else { return }
+            let row = table.row(at: point)
+            guard row >= 0, table.selectedRowIndexes.contains(row) else { return }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .scrollListToTop, object: nil)
+            }
+        }
+
+        /// The sidebar's list: the table in the split view's first pane (on
+        /// macOS 26+ the repo table's scroll view runs under the sidebar too).
+        private func sidebarTable() -> NSTableView? {
+            guard let root = window?.contentView else { return nil }
+            var stack: [NSView] = [root]
+            var pane: NSView?
+            while pane == nil, let view = stack.popLast() {
+                if let split = view as? NSSplitView { pane = split.arrangedSubviews.first }
+                stack.append(contentsOf: view.subviews)
+            }
+            guard let pane else { return nil }
+            stack = [pane]
+            while let view = stack.popLast() {
+                if let table = view as? NSTableView { return table }
+                stack.append(contentsOf: view.subviews)
+            }
+            return nil
+        }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
         }
     }
 }

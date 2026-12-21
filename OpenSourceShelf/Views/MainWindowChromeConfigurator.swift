@@ -147,13 +147,21 @@ enum ShelfWindowChrome {
 
     /// The sidebar draws its selected row itself (a soft tint, the label in
     /// the link blue: SidebarRowLook); the system's solid accent fill is off.
-    /// The project list is a scroll view, so the only table here is the sidebar.
-    static func quietSidebarSelection(in view: NSView) {
+    /// Only in the sidebar, the split view's first pane: the repo list is a
+    /// table too (21 Dec) and keeps the system's highlight.
+    static func quietSidebarSelection(in contentView: NSView) {
+        for splitView in contentView.descendantSplitViews() {
+            guard let sidebar = splitView.arrangedSubviews.first else { continue }
+            quietTables(in: sidebar)
+        }
+    }
+
+    private static func quietTables(in view: NSView) {
         for sub in view.subviews {
             if let table = sub as? NSTableView {
                 if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
             } else {
-                quietSidebarSelection(in: sub)
+                quietTables(in: sub)
             }
         }
     }
@@ -173,7 +181,12 @@ enum ShelfWindowChrome {
         // children so only pockets belonging to a scroller are touched; the
         // pocket nested inside the (already hidden) NSTitlebarBackgroundView is
         // left alone.
-        for scrollView in contentView.descendantScrollViews() {
+        // Only the sidebar's: the repo table's titles stand on their pocket
+        // (21 Dec: with it hidden, rows showed through the column titles).
+        let sidebarScrollViews = contentView.descendantSplitViews()
+            .compactMap { $0.arrangedSubviews.first }
+            .flatMap { $0.descendantScrollViews() }
+        for scrollView in sidebarScrollViews {
             for view in scrollView.subviews {
                 let name = String(describing: type(of: view))
                 guard name == "NSScrollPocket" || name == "BackdropView" else { continue }
@@ -215,6 +228,10 @@ private extension NSView {
             if let splitView = subview as? NSSplitView {
                 result.append(splitView)
             }
+            // A table's rows hold no split view, and the repo table's cells
+            // are most of the window's views: they are not searched (review,
+            // 21 Dec; this runs every 0.3 s while events come, scrolls too).
+            if subview is NSTableView { continue }
             result.append(contentsOf: subview.descendantSplitViews())
         }
         return result

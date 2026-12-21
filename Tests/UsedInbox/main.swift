@@ -47,6 +47,9 @@ func run() throws {
         {"repo":"https://github.com/vinny380/mark","project":"Localpen"}
         """)
     check("parse keeps the good lines only", parsed.count == 2 && parsed[0].what == "folding")
+    // The skill's lines say "kind" (code or idea) since 21 Dec: read as before.
+    let withKind = UsedInbox.parse(#"{"repo":"fayazara/lotion","project":"Localpen","what":"the layout","kind":"idea","at":"2026-12-21T10:00:00Z"}"#)
+    check("a line with kind and at is read", withKind.count == 1 && withKind[0].what == "the layout")
 
     // 2. Drain: matched by GitHub key (any case, URL or owner/name), once per project.
     write([#"{"repo":"FAYAZARA/lotion","project":"Localpen"}"#,

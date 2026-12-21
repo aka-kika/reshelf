@@ -450,13 +450,6 @@
 			path = "OpenSourceShelf/Services/LiveProject.swift";
 			sourceTree = SOURCE_ROOT;
 		};
-		LFMN1F001234567890ABCDE01 /* LanguageFilterMenu.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			name = "LanguageFilterMenu.swift";
-			path = "OpenSourceShelf/Views/Components/LanguageFilterMenu.swift";
-			sourceTree = SOURCE_ROOT;
-		};
 		LFLT1F001234567890ABCDE01 /* ListFilter.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -511,6 +504,13 @@
 			lastKnownFileType = sourcecode.swift;
 			name = "SidebarPart.swift";
 			path = "OpenSourceShelf/Models/SidebarPart.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		LCOL1F001234567890ABCDE01 /* ListColumns.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "ListColumns.swift";
+			path = "OpenSourceShelf/Models/ListColumns.swift";
 			sourceTree = SOURCE_ROOT;
 		};
 		RSRC1F001234567890ABCDE01 /* RecentSearches.swift */ = {
@@ -711,7 +711,6 @@
 				07D2AD6B75DA37AAD823A7F8 /* IconFetcher.swift */,
 				ICR1REF01234567890ABCDEF01 /* IconRules.swift */,
 				LIVE1F001234567890ABCDE01 /* LiveProject.swift */,
-				LFMN1F001234567890ABCDE01 /* LanguageFilterMenu.swift */,
 				LFLT1F001234567890ABCDE01 /* ListFilter.swift */,
 				ADLK1F001234567890ABCDE01 /* AddLink.swift */,
 				USIN1F001234567890ABCDE01 /* UsedInbox.swift */,
@@ -720,6 +719,7 @@
 				LTAB1F001234567890ABCDE01 /* LicenseTable.swift */,
 				GHTX1F001234567890ABCDE01 /* GitHubText.swift */,
 				SPRT1F001234567890ABCDE01 /* SidebarPart.swift */,
+				LCOL1F001234567890ABCDE01 /* ListColumns.swift */,
 				RSRC1F001234567890ABCDE01 /* RecentSearches.swift */,
 				MEMO1F001234567890ABCDE01 /* CatalogMemo.swift */,
 				TAGN1F001234567890ABCDE01 /* TagNarrowing.swift */,
@@ -1024,10 +1024,6 @@
 			isa = PBXBuildFile;
 			fileRef = LIVE1F001234567890ABCDE01;
 		};
-		LFMN1B001234567890ABCDE01 /* LanguageFilterMenu.swift in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = LFMN1F001234567890ABCDE01;
-		};
 		LFLT1B001234567890ABCDE01 /* ListFilter.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = LFLT1F001234567890ABCDE01;
@@ -1059,6 +1055,10 @@
 		SPRT1B001234567890ABCDE01 /* SidebarPart.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = SPRT1F001234567890ABCDE01;
+		};
+		LCOL1B001234567890ABCDE01 /* ListColumns.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = LCOL1F001234567890ABCDE01;
 		};
 		RSRC1B001234567890ABCDE01 /* RecentSearches.swift in Sources */ = {
 			isa = PBXBuildFile;
@@ -1253,7 +1253,6 @@
 				967CB7F565F1E5FFDFDAD3EA,
 				C5392DFC038F8A68E7A21263,
 				LIVE1B001234567890ABCDE01 /* LiveProject.swift in Sources */,
-				LFMN1B001234567890ABCDE01 /* LanguageFilterMenu.swift in Sources */,
 				LFLT1B001234567890ABCDE01 /* ListFilter.swift in Sources */,
 				ADLK1B001234567890ABCDE01 /* AddLink.swift in Sources */,
 				USIN1B001234567890ABCDE01 /* UsedInbox.swift in Sources */,
@@ -1262,6 +1261,7 @@
 				LTAB1B001234567890ABCDE01 /* LicenseTable.swift in Sources */,
 				GHTX1B001234567890ABCDE01 /* GitHubText.swift in Sources */,
 				SPRT1B001234567890ABCDE01 /* SidebarPart.swift in Sources */,
+				LCOL1B001234567890ABCDE01 /* ListColumns.swift in Sources */,
 				RSRC1B001234567890ABCDE01 /* RecentSearches.swift in Sources */,
 				MEMO1B001234567890ABCDE01 /* CatalogMemo.swift in Sources */,
 				TAGN1B001234567890ABCDE01 /* TagNarrowing.swift in Sources */,

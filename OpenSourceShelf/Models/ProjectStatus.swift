@@ -20,56 +20,42 @@ enum ProjectStatus: String, CaseIterable, Codable {
 
     var sfSymbol: String {
         switch self {
-        // Picked by Kika in Mocker, 18 Dec: each shelf its own sign. Not a
-        // star (GitHub's star count), not books (Library), not a stack
-        // (Categories), not a tag (Tags).
-        case .topShelf: "heart.fill"
-        case .collector: "tray.full"
-        case .yardSale: "archivebox"
+        // Picked by Kika in Mocker, round 2 (21 Dec): the star in sage, the
+        // collector's cabinet, a wave goodbye. Not books (Library), not a
+        // stack (Categories), not a tag (Tags). GitHub's star count is a gray
+        // star in text, the shelf's a filled sage one.
+        case .topShelf: "star.fill"
+        case .collector: "cabinet"
+        case .yardSale: "hand.wave"
         }
     }
 }
 
-/// How a click changes the list's batch. A plain click is one row. The first
-/// ⌘-click after that keeps the plain-clicked row in the batch, so the rows
-/// that look selected are the rows a batch action (and ⌘T) will use.
+/// The list's two selections and the table's one. The table highlights a set
+/// of rows; the inspector shows one of them (`selected`), and two or more are
+/// the batch a batch action (and ⌘T) uses. ⌘-click and ⇧-click are the
+/// table's own (21 Dec: the list became a table).
 enum CatalogBatchClick {
-    /// Only a Shift-click without Command reads the list order; the list
-    /// passes it only then (review C, M9).
-    static func needsOrder(command: Bool, shift: Bool) -> Bool { shift && !command }
-
-    struct State: Equatable {
-        var batch: Set<UUID> = []
-        var anchor: UUID?
-        var selected: UUID?
+    /// The rows the table highlights: the batch, else the inspector's row.
+    static func highlighted(batch: Set<UUID>, selected: UUID?) -> Set<UUID> {
+        guard batch.isEmpty else { return batch }
+        return selected.map { [$0] } ?? []
     }
 
-    static func apply(_ state: State, clicked: UUID, command: Bool, shift: Bool,
-                      orderedIDs: [UUID]) -> State {
-        var next = state
-        if command {
-            if next.batch.isEmpty, let current = next.selected, current != clicked {
-                next.batch.insert(current)
-                if next.anchor == nil { next.anchor = current }
-            }
-            if next.batch.contains(clicked) {
-                next.batch.remove(clicked)
-            } else {
-                next.batch.insert(clicked)
-                if next.anchor == nil { next.anchor = clicked }
-            }
-            return next
-        }
-        if shift, let anchor = next.anchor ?? next.selected,
-           let from = orderedIDs.firstIndex(of: anchor),
-           let to = orderedIDs.firstIndex(of: clicked) {
-            next.batch.formUnion(orderedIDs[min(from, to)...max(from, to)])
-            return next
-        }
-        next.batch.removeAll()
-        next.anchor = clicked
-        next.selected = clicked
-        return next
+    /// The table's new selection, split into the batch and the inspector's
+    /// row. One row: that row, no batch. Several: the batch, and the
+    /// inspector keeps its row while it is one of them, so building a batch
+    /// never costs the detail view; else it takes the row just added (the
+    /// first in list order). None (a click on empty space): the inspector
+    /// keeps its row.
+    static func fromTable(_ rows: Set<UUID>, batch: Set<UUID>, selected: UUID?,
+                          orderedIDs: [UUID]) -> (batch: Set<UUID>, selected: UUID?) {
+        if rows.isEmpty { return ([], selected) }
+        if rows.count == 1 { return ([], rows.first) }
+        if let selected, rows.contains(selected) { return (rows, selected) }
+        let added = rows.subtracting(highlighted(batch: batch, selected: selected))
+        let pool = added.isEmpty ? rows : added
+        return (rows, orderedIDs.first(where: pool.contains) ?? pool.first)
     }
 
     /// The rows ⌘T / ⌘Y / ⌘⇧G move: the batch rows the list shows (a filter
@@ -86,18 +72,6 @@ enum CatalogBatchClick {
     /// shows it, else the row that took its place (the next one, or the one
     /// before when it was last), so ⌘Y can go on down the list instead of
     /// moving the hidden repo again (review 18 Dec). nil when the list is empty.
-    /// Up or Down in the list: the row before or after the selected one,
-    /// stopping at the ends; with nothing selected (or a row the list no
-    /// longer shows), Down starts at the top and Up at the bottom (review
-    /// 18 Dec). nil when the list is empty.
-    static func step(from selected: UUID?, by delta: Int, in ids: [UUID]) -> UUID? {
-        guard !ids.isEmpty else { return nil }
-        guard let selected, let index = ids.firstIndex(of: selected) else {
-            return delta > 0 ? ids.first : ids.last
-        }
-        return ids[min(max(index + delta, 0), ids.count - 1)]
-    }
-
     static func selectionAfterMove(selected: UUID?, before: [UUID], after: [UUID]) -> UUID? {
         guard let selected else { return nil }
         if after.contains(selected) { return selected }

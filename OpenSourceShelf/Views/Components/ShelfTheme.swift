@@ -43,6 +43,29 @@ enum ShelfTheme {
 
     static let paper = Color(nsColor: paperNS)
     static let side = Color(nsColor: sideNS)
+    /// The repo table and its column, top to foot (Kika, 21 Dec: the top and
+    /// the foot "fit the database color"): the gray the table had on macOS 27
+    /// in dark, white in light. Its shaded rows lay the system's stripe over it.
+    static let tableNS = dynamic(light: 0xFFFFFF, dark: 0x282828)
+
+    /// The repo table's shaded row (Kika, 21 Dec: the system's light shade,
+    /// #F4F5F5 on white, did not show on her screen); stronger with Increase
+    /// Contrast. In dark the system's own, which she sees.
+    /// The unshaded row: the table's white in light, the system's in dark.
+    static func tableNSOver(_ dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            look(appearance).dark ? dark : NSColor(hex: 0xFFFFFF)
+        }
+    }
+
+    static func stripeNS(dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let l = look(appearance)
+            if l.dark { return dark }
+            return NSColor(hex: l.high ? 0xE4E4E6 : 0xEDEDEE)
+        }
+    }
+    static let table = Color(nsColor: tableNS)
     static let ink = Color(nsColor: inkNS)
     /// Body, row text and column titles: the ink at 0.85, never full white.
     static let text = Color(nsColor: dynamic(light: 0x2B2B2E, dark: 0xE6E4DF, alpha: 0.85, highContrastAlpha: 1))

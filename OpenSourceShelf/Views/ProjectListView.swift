@@ -9,18 +9,22 @@ struct ProjectListView: View {
     /// The column's left edge in the window, followed through the sidebar's
     /// slide, so the title clears the traffic lights when the sidebar is
     /// closed. Clamped to the room the window's
-    /// buttons need (0...116): state changes only while the title moves, not
+    /// buttons need (0...146): state changes only while the title moves, not
     /// on every pixel of a sidebar drag (review P1). Starts as with the
     /// sidebar open, the usual case, so the title does not jump at launch.
     @State private var columnMinX: CGFloat = ShelfLayout.trafficLightHeaderInset
     /// A row to scroll to once the (possibly new) list is on screen (review W1).
     @State private var pendingRevealID: UUID?
-    /// The row Up or Down just selected: scrolled just into view.
-    @State private var keyStepID: UUID?
-    @State private var keyStepDelta = 1
-    /// Where the selected row sits in the list's visible part. A plain class,
-    /// so a scroll does not redraw the list.
-    @State private var keyStepFrames = KeyStepFrames()
+    /// The AppKit table under the list, for that scroll. A plain class, so
+    /// finding it does not redraw the list.
+    @State private var tableHandle = ListTableHandle()
+    /// Settings > Layout > List. A change makes a new table, and the list is
+    /// rebuilt with it so the column titles keep their menu, click and arrow
+    /// (review, 21 Dec).
+    @AppStorage(ListColumnLayout.storageKey) private var listColumnsJSON = ""
+    /// Bumped by a click on empty space, which changes neither selection: the
+    /// table then lights the inspector's row again (review, 21 Dec).
+    @State private var selectionEcho = 0
     /// The inspector is hidden, so its window button sits over this row's end.
     var needsInspectorToggleRoom: Bool = false
     var onQuickCapture: () -> Void
@@ -61,12 +65,11 @@ struct ProjectListView: View {
     /// Non-nil while the New Folder prompt is up; holds what goes into it.
     @State private var newFolderTargets: [ToolProject]?
     @State private var newFolderName = ""
-    /// Rows checked for a batch action. Separate from `listSelection`, which is
-    /// "what the inspector is showing" — a single project, always. Keeping them
-    /// separate means ⌘-clicking a second row doesn't blank the inspector.
+    /// Rows picked for a batch action (two or more). Separate from
+    /// `listSelection`, which is "what the inspector is showing" — a single
+    /// project, always. Keeping them separate means ⌘-clicking a second row
+    /// doesn't blank the inspector.
     @State private var batchSelection: Set<UUID> = []
-    /// Anchor for ⇧-click range selection: the last row clicked without ⇧.
-    @State private var batchAnchor: UUID?
     @State private var pendingBatchRemoveClones: [ToolProject]?
     @State private var pendingBatchDelete: [ToolProject]?
     @State private var pendingRemoveCloneProject: ToolProject?
@@ -93,6 +96,7 @@ struct ProjectListView: View {
     // The Language filter next to Sort (round 3): one setting for every list.
     @AppStorage(ListFilter.languageKey) private var listLanguage = ""
     @AppStorage(ListFilter.uiOnlyKey) private var listUIOnly = false
+    @AppStorage(ListFilter.licenseKey) private var listLicense = ""
 
     /// The last list worked out (`currentList`).
     @State private var listMemo = CatalogMemo<ListKey, ListOutcome>()
@@ -112,8 +116,8 @@ struct ProjectListView: View {
     }
 
     private var listFilter: Binding<ListFilter> {
-        Binding(get: { ListFilter(language: listLanguage, uiOnly: listUIOnly) },
-                set: { listLanguage = $0.language; listUIOnly = $0.uiOnly })
+        Binding(get: { ListFilter(language: listLanguage, uiOnly: listUIOnly, license: listLicense) },
+                set: { listLanguage = $0.language; listUIOnly = $0.uiOnly; listLicense = $0.license })
     }
 
     private var catalogSort: CatalogSort {
@@ -170,17 +174,17 @@ struct ProjectListView: View {
                             .foregroundStyle(ShelfTheme.text)
                     }
                     Spacer()
-                    // The same Language and Sort buttons on every list; fits add Best Fit.
-                    LanguageFilterMenu(filter: listFilter, languages: filtered.languages,
-                                       uiCount: filtered.uiCount)
-                    if fits == nil {
-                        catalogSortMenu
-                    } else {
-                        sortMenu(selection: $fitsSortOrderRaw, options: CatalogSortOrder.fitsChoices,
-                                 current: fitsSortOrder)
-                    }
-                    HeaderChromeButton(systemImage: "magnifyingglass", help: "Search (⌘K)") {
-                        NotificationCenter.default.post(name: .openCommandPalette, object: nil)
+                    // Sort and the language filter are on the column titles'
+                    // right-click menu, search beside the sidebar button
+                    // (Kika's yes in Mocker, 21 Dec). A filter that is on
+                    // shows here, as the search does.
+                    if filter.isActive {
+                        HeaderFilterChip(text: filter.title,
+                                         icon: (filter.language.isEmpty && !filter.license.isEmpty
+                                                ? ListColumn.license : .language).icon,
+                                         hint: filterHint(filter)) {
+                            listFilter.wrappedValue = ListFilter()
+                        }
                     }
                     if !searchText.isEmpty {
                         HStack(spacing: 4) {
@@ -259,79 +263,51 @@ struct ProjectListView: View {
                 } else if visibleProjects.isEmpty {
                     catalogListEmptyState
                 } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 0) {
-                                ForEach(visibleProjects) { project in
-                                    ProjectRowView(
-                                        project: project,
-                                        isSelected: listSelection?.projectID == project.id
-                                            || batchSelection.contains(project.id),
-                                        statusKey: project.statusRaw,
-                                        isCloning: cloningProjectIDs.contains(project.id),
-                                        isClonedLocally: CatalogCloneService.isCloned(project),
-                                        isBehind: behindProjectIDs.contains(project.id),
-                                        hasLocalEdits: cloneEdits.edited.contains(project.id),
-                                        hasNoClearLicense: project.hasNoClearLicense,
-                                        isNewFit: fits?.newIDs.contains(project.id) ?? false,
-                                        showsShelf: fits != nil,
-                                        likesUI: project.likesUI,
-                                        reshelfedIn: fits.map { project.isUsed(in: $0.repo.displayName) ? $0.repo.displayName : "" }
-                                            ?? project.usedIn.joined(separator: ", "),
-                                        contentKey: ProjectRowView.contentKey(for: project),
-                                        onSelect: { selectProject(project, modifiers: $0) }
-                                    )
-                                    .equatable()
-                                    .onGeometryChange(for: CGRect?.self) { proxy in
-                                        listSelection?.projectID == project.id
-                                            ? proxy.frame(in: .named(KeyStepFrames.space)) : nil
-                                    } action: { frame in
-                                        if let frame { keyStepFrames.selected = (project.id, frame) }
-                                    }
-                                    .contextMenu {
-                                        catalogContextMenu(for: project, batch: batchProjects)
-                                    }
-                                }
-                            }
-                            .padding(.top, 8)
-                            .padding(.bottom, 4)
-                            if let fits, !fits.madeRoom.isEmpty {
-                                Divider().padding(.horizontal, 16)
-                                MadeRoomRow(repoID: fits.repo.id, projects: fits.madeRoom, limit: fits.limit)
-                            }
-                        }
+                    VStack(spacing: 0) {
+                        CatalogTable(
+                            rows: list.rows,
+                            selection: tableSelection,
+                            cloningIDs: cloningProjectIDs,
+                            behindIDs: behindProjectIDs,
+                            editedIDs: cloneEdits.edited,
+                            newFitIDs: fits?.newIDs ?? [],
+                            echo: selectionEcho,
+                            onCategory: { setCategory($0, picked: $1) },
+                            menu: { catalogContextMenu(for: $0, in: visibleProjects) })
                         .quietScrollBars()
-                        .coordinateSpace(name: KeyStepFrames.space)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                            keyStepFrames.viewport = $0
+                        .onReceive(NotificationCenter.default.publisher(for: .scrollListToTop)) { _ in
+                            tableHandle.scrollToTop()
                         }
-                        .background(ListArrowKeys { moveSelection(by: $0) })
-                        .task(id: keyStepID) {
-                            // Scroll only when the new row is off screen (or
-                            // not drawn yet): to the edge it moved toward.
-                            guard let id = keyStepID else { return }
-                            try? await Task.sleep(nanoseconds: 30_000_000)
-                            guard !keyStepFrames.shows(id) else { return }
-                            proxy.scrollTo(id, anchor: keyStepDelta > 0 ? .bottom : .top)
-                        }
+                        .background(ListTableAnchor(handle: tableHandle, headerMenu: buildHeaderMenu,
+                                                    headerClick: clickHeader,
+                                                    sortIndicator: sortIndicator(fits: fits != nil)))
                         // A jump from outside the list (a repo picked in Search,
                         // a capture that is already shelved): scrolled once this
                         // list is on screen, also when the jump rebuilt it.
+                        // The jump can rebuild the table (a search cleared),
+                        // so it tries again until the new one is on screen.
                         .task(id: pendingRevealID) {
                             guard let id = pendingRevealID else { return }
-                            try? await Task.sleep(nanoseconds: 60_000_000)
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                proxy.scrollTo(id, anchor: .center)
+                            for _ in 0..<10 {
+                                try? await Task.sleep(nanoseconds: 60_000_000)
+                                guard !Task.isCancelled else { return }
+                                if let row = filteredProjects.firstIndex(where: { $0.id == id }),
+                                   tableHandle.reveal(row: row) { break }
                             }
                             pendingRevealID = nil
                         }
+                        // Each list opens at its top with fresh rows: a new sidebar
+                        // section, a search, a Language filter (review W2; the
+                        // blank, slow page, Kika 21 Nov), and a new sort: the
+                        // table moving all 1,155 rows into a new order froze the
+                        // window for a minute (21 Dec). The picked repo is
+                        // scrolled back into view after a sort.
+                        .id("\(String(describing: sidebarSelection))|\(narrowingTags.map(\.key))|\(debouncedSearchText)|\(filter.title)|\(catalogSort.summary)|\(fitsSortOrderRaw)|\(listColumnsJSON)")
+                        if let fits, !fits.madeRoom.isEmpty {
+                            ColumnHairline(inset: 16)
+                            MadeRoomRow(repoID: fits.repo.id, projects: fits.madeRoom, limit: fits.limit)
+                        }
                     }
-                    // Each list opens at its top with fresh rows: a new sidebar
-                    // section, a search, a Language filter (review W2). One
-                    // scroll view used to keep its offset, so a short list
-                    // opened deep inside the last long one (the blank, slow
-                    // page, Kika 21 Nov).
-                    .id("\(String(describing: sidebarSelection))|\(narrowingTags.map(\.key))|\(debouncedSearchText)|\(filter.title)")
                 }
             }
 
@@ -362,7 +338,7 @@ struct ProjectListView: View {
             .padding(.horizontal, 16)
             .frame(height: ShelfLayout.columnFootHeight)
         }
-        .background(ShelfTheme.paper)
+        .background(ShelfTheme.table)
         .modifier(ListPlacement(columnMinX: $columnMinX, pendingRevealID: $pendingRevealID,
                                 listSelection: $listSelection, firstVisibleID: visibleProjects.first?.id))
         .onAppear {
@@ -388,11 +364,15 @@ struct ProjectListView: View {
             narrowingTags = carriedNarrowing ?? []
             carriedNarrowing = nil
         }
-        // Rows the Language filter hides must not stay in a batch.
-        .onChange(of: listLanguage) { _, _ in clearBatchSelection() }
-        .onChange(of: listUIOnly) { _, _ in clearBatchSelection() }
+        // Rows the Language, License or UI filter hides must not stay in a batch.
+        .onChange(of: listFilter.wrappedValue) { _, _ in clearBatchSelection() }
         // A tag added or taken off the bar hides or shows rows too (review 21 Dec).
         .onChange(of: narrowingTags) { _, _ in clearBatchSelection() }
+        .modifier(TableRebuildKeeping(
+            sortKey: "\(catalogSort.summary)|\(fitsSortOrderRaw)|\(listColumnsJSON)",
+            listSelection: listSelection,
+            batchSelection: $batchSelection,
+            pendingRevealID: $pendingRevealID))
         .modifier(CatalogEventHandlers(
             onCheckCloneUpdates: { checkAllClonesForUpdates() },
             onPullCloneUpdates: { pullFlaggedClones() },
@@ -558,49 +538,172 @@ struct ProjectListView: View {
         }
     }
 
-    /// A plain click selects one project and drops any batch selection. ⌘-click
-    /// toggles a row into the batch; ⇧-click extends from the last plain click.
-    /// The inspector keeps following `listSelection` throughout, so building a
-    /// batch never costs you the detail view of what you last looked at.
-    private func selectProject(_ project: ToolProject, modifiers: EventModifiers = []) {
-        let state = CatalogBatchClick.apply(
-            .init(batch: batchSelection, anchor: batchAnchor, selected: listSelection?.projectID),
-            clicked: project.id,
-            command: modifiers.contains(.command),
-            shift: modifiers.contains(.shift),
-            // Only a Shift-click reads the order: a plain click no longer
-            // filters and sorts the whole list a second time (review C, M9).
-            orderedIDs: CatalogBatchClick.needsOrder(command: modifiers.contains(.command),
-                                                     shift: modifiers.contains(.shift))
-                ? filteredProjects.map(\.id) : [])
-        batchSelection = state.batch
-        batchAnchor = state.anchor
-        if let id = state.selected {
-            listSelection = .project(id)
-        }
-        // A click in the list takes the keyboard from the sidebar (or a
-        // field), so Up and Down then move through the list, as in Finder.
-        NSApp.keyWindow?.makeFirstResponder(nil)
+    /// What the table highlights, and how its picks reach the inspector
+    /// (one row) and the batch (two or more): `CatalogBatchClick`.
+    private var tableSelection: Binding<Set<UUID>> {
+        Binding(
+            get: { CatalogBatchClick.highlighted(batch: batchSelection, selected: listSelection?.projectID) },
+            set: { rows in
+                let next = CatalogBatchClick.fromTable(
+                    rows, batch: batchSelection, selected: listSelection?.projectID,
+                    orderedIDs: rows.count > 1 ? filteredProjects.map(\.id) : [])
+                if batchSelection != next.batch { batchSelection = next.batch }
+                if let id = next.selected, id != listSelection?.projectID {
+                    listSelection = .project(id)
+                }
+                if rows.isEmpty { selectionEcho &+= 1 }
+            })
     }
 
     private func clearBatchSelection() {
         batchSelection.removeAll()
-        batchAnchor = nil
     }
 
-    /// Up or Down: select the row before or after, like a plain click (the
-    /// batch is dropped), and scroll it into view.
-    private func moveSelection(by delta: Int) -> Bool {
-        let ids = filteredProjects.map(\.id)
-        guard let next = CatalogBatchClick.step(from: listSelection?.projectID, by: delta, in: ids) else {
-            return false
+    // MARK: - Column titles: sort and filter (Kika's yes in Mocker, 21 Dec)
+
+    /// The orders a column sorts by: the catalog's field, or a fits list's order.
+    private static func sortField(for column: ListColumn) -> CatalogSort.Field? {
+        switch column {
+        case .name: .name
+        case .stars: .stars
+        case .updated: .updated
+        default: nil
         }
-        clearBatchSelection()
-        batchAnchor = next
-        listSelection = .project(next)
-        keyStepDelta = delta
-        keyStepID = next
-        return true
+    }
+
+    private static func fitsOrder(for field: CatalogSort.Field) -> CatalogSortOrder {
+        switch field {
+        case .added: .recentlyAdded
+        case .updated: .lastUpdated
+        case .name: .name
+        case .stars: .stars
+        }
+    }
+
+    /// The filter chip's hint: the titles whose menus change what is on (the
+    /// Name title for a hidden column).
+    private func filterHint(_ filter: ListFilter) -> String {
+        let shown = shownColumns
+        var titles: [String] = []
+        for (column, on) in [(ListColumn.language, !filter.language.isEmpty || filter.uiOnly),
+                             (.license, !filter.license.isEmpty)] where on {
+            let title = shown.contains(column) ? column.title : ListColumn.name.title
+            if !titles.contains(title) { titles.append(title) }
+        }
+        return titles.count > 1
+            ? "Right-click the \(titles.joined(separator: " or ")) title to change it."
+            : "Right-click the \(titles.first ?? ListColumn.language.title) title to change it."
+    }
+
+    /// The table's columns in order. Before macOS 14.4 a table cannot pick
+    /// its columns, so it shows all of them.
+    private var shownColumns: [ListColumn] {
+        if #available(macOS 14.4, *) { return ListColumnLayout.decode(listColumnsJSON).visible }
+        return ListColumn.allCases
+    }
+
+    /// A right-click on a column title: its sort where it has one, the
+    /// language filter on Language, and on every title the orders that have
+    /// no column (Recently Added; Best Fit in a fits list). The Name title,
+    /// always shown, also has what a hidden column would (review, 21 Dec: a
+    /// hidden Language left no way to filter), and a menu opened on no title
+    /// (the keyboard, VoiceOver) has everything.
+    private func buildHeaderMenu(_ index: Int, _ menu: NSMenu) {
+        let columns = shownColumns
+        let column = columns.indices.contains(index) ? columns[index] : nil
+        var offers = column.map { [$0] } ?? ListColumn.allCases
+        if column == .name { offers += ListColumn.allCases.filter { !columns.contains($0) } }
+        let isFits = sidebarSelection?.myRepoID != nil
+        if offers.contains(.language) {
+            let list = currentList.filtered
+            menu.addItem(.sectionHeader(title: "Show"))
+            menu.addItem(ClosureMenuItem(title: "All Languages", on: listLanguage.isEmpty) { listLanguage = "" })
+            for (name, count) in list.languages {
+                menu.addItem(ClosureMenuItem(title: "\(name)  \(count)", on: listLanguage == name) { listLanguage = name })
+            }
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(title: "UI Only  \(list.uiCount)", on: listUIOnly) { listUIOnly.toggle() })
+            menu.addItem(.separator())
+        }
+        // Like Language (Kika, 21 Dec): each license the list has, by the
+        // name its column shows, with how many repos.
+        if offers.contains(.license) {
+            let list = currentList.filtered
+            menu.addItem(.sectionHeader(title: "Show"))
+            menu.addItem(ClosureMenuItem(title: "All Licenses", on: listLicense.isEmpty) { listLicense = "" })
+            for (name, count) in list.licenses {
+                menu.addItem(ClosureMenuItem(title: "\(name)  \(count)", on: listLicense == name) { listLicense = name })
+            }
+            menu.addItem(.separator())
+        }
+        for field in ListColumn.allCases.filter(offers.contains).compactMap(Self.sortField(for:)) {
+            menu.addItem(.sectionHeader(title: "Sort by \(field.displayName)"))
+            addSortItems(field, to: menu, isFits: isFits)
+            menu.addItem(.separator())
+        }
+        if isFits {
+            menu.addItem(ClosureMenuItem(title: "Best Fit", on: fitsSortOrder == .bestFit) {
+                fitsSortOrderRaw = CatalogSortOrder.bestFit.rawValue
+            })
+        }
+        menu.addItem(.sectionHeader(title: "Sort by \(CatalogSort.Field.added.displayName)"))
+        addSortItems(.added, to: menu, isFits: isFits)
+    }
+
+    /// A field's two directions; a fits list's orders have one.
+    private func addSortItems(_ field: CatalogSort.Field, to menu: NSMenu, isFits: Bool) {
+        if isFits {
+            let order = Self.fitsOrder(for: field)
+            menu.addItem(ClosureMenuItem(title: field.label(.standard), on: fitsSortOrder == order) {
+                fitsSortOrderRaw = order.rawValue
+            })
+            return
+        }
+        for direction in CatalogSort.Direction.allCases {
+            let on = catalogSort.field == field && catalogSort.direction == direction
+            menu.addItem(ClosureMenuItem(title: field.label(direction), on: on) {
+                sortField = field
+                sortDirection = direction
+            })
+        }
+    }
+
+    /// A click on Name, Stars or Updated sorts by it; again, the other way
+    /// (a fits list's orders have one way).
+    private func clickHeader(_ index: Int) {
+        let columns = shownColumns
+        guard columns.indices.contains(index), let field = Self.sortField(for: columns[index]) else { return }
+        if sidebarSelection?.myRepoID != nil {
+            fitsSortOrderRaw = Self.fitsOrder(for: field).rawValue
+        } else if sortField == field {
+            sortDirection = sortDirection == .standard ? .reversed : .standard
+        } else {
+            sortField = field
+            sortDirection = .standard
+        }
+    }
+
+    /// The column with the arrow, and whether it points up (A to Z, fewest,
+    /// oldest first). None for Recently Added and Best Fit.
+    private func sortIndicator(fits: Bool) -> ListTableHandle.Indicator? {
+        let field: CatalogSort.Field
+        var direction = CatalogSort.Direction.standard
+        if fits {
+            switch fitsSortOrder {
+            case .name: field = .name
+            case .stars: field = .stars
+            case .lastUpdated: field = .updated
+            default: return nil
+            }
+        } else {
+            field = sortField
+            direction = sortDirection
+        }
+        guard let index = shownColumns.firstIndex(where: { Self.sortField(for: $0) == field })
+        else { return nil }
+        // A to Z goes up; most stars and newest go down.
+        let standardIsUp = field == .name
+        return .init(column: index, ascending: direction == .standard ? standardIsUp : !standardIsUp)
     }
 
     /// The batch actions, shared by the footer menu and the row context menu so
@@ -611,6 +714,9 @@ struct ProjectListView: View {
         markRow(for: projects)
         Divider()
         folderMenu(for: projects)
+        Button("Refresh Info for \(projects.count) Repos") { refreshInfo(for: projects) }
+            .disabled(isRefreshingInfo
+                      || !projects.contains { !$0.githubURL.trimmingCharacters(in: .whitespaces).isEmpty })
 
         let cloned = projects.filter { CatalogCloneService.isCloned($0) }
         if !cloned.isEmpty {
@@ -626,15 +732,16 @@ struct ProjectListView: View {
         }
     }
 
+    /// The table hands over the rows a right-click is for: the picked rows
+    /// when it lands on one of them, else that row alone (the table's own
+    /// rule), so a destructive action never reaches rows the user wasn't
+    /// pointing at. In list order, rows a filter hides left out.
     @ViewBuilder
-    private func catalogContextMenu(for project: ToolProject, batch: [ToolProject]) -> some View {
-        // Right-clicking inside a batch acts on the batch; right-clicking outside
-        // one acts on that row alone. Anything else would silently apply a
-        // destructive action to rows the user wasn't pointing at.
-        // `batch` is the selection in list order, with filtered-out rows excluded.
-        if batchSelection.contains(project.id), batchSelection.count > 1 {
-            batchActionMenu(for: batch)
-        } else {
+    private func catalogContextMenu(for ids: Set<UUID>, in visible: [ToolProject]) -> some View {
+        let picked = visible.filter { ids.contains($0.id) }
+        if picked.count > 1 {
+            batchActionMenu(for: picked)
+        } else if let project = picked.first {
             singleProjectContextMenu(for: project)
         }
     }
@@ -696,6 +803,10 @@ struct ProjectListView: View {
         // — Folders — a user-made grouping, orthogonal to shelf and category.
         Divider()
         folderMenu(for: [project])
+        if !project.githubURL.trimmingCharacters(in: .whitespaces).isEmpty {
+            Button("Refresh Info") { refreshInfo(for: [project]) }
+                .disabled(isRefreshingInfo)
+        }
 
         // — Local copy — clone the repo to disk (no AI / intelligence needed)
         if !project.githubURL.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -823,6 +934,38 @@ struct ProjectListView: View {
     private func setShelf(_ shelf: ProjectStatus, for project: ToolProject) -> Bool {
         project.status = shelf
         return saveOrRollBack()
+    }
+
+    /// A picked row's Category menu (Kika, 21 Dec): that repo, or the batch
+    /// when the row is one of it. A batch writes a labelled backup first, as
+    /// a batch shelf move does; one repo is one click to undo. The clone stays
+    /// where it is on disk (the clone index finds it in any category folder).
+    private func setCategory(_ category: String, picked id: UUID) {
+        let visible = filteredProjects
+        guard let project = visible.first(where: { $0.id == id }) else { return }
+        let targets = batchSelection.count > 1 && batchSelection.contains(project.id)
+            ? visible.filter { batchSelection.contains($0.id) }
+            : [project]
+        let changing = targets.filter { $0.category != category }
+        guard !changing.isEmpty else { return }
+        let noun = changing.count == 1 ? "repo" : "repos"
+        let place = category.isEmpty ? "no category" : "the \(category) category"
+        if targets.count > 1 {
+            guard CatalogBackupService.writeSnapshot(
+                allProjects, folders: folders,
+                reason: "Before moving \(changing.count) \(noun) to \(place)") else {
+                statusNotice = Self.backupFailedNotice
+                return
+            }
+        }
+        for target in changing { target.category = category }
+        guard saveOrRollBack() else { return }
+        if targets.count > 1 {
+            statusNotice = "Moved \(changing.count) \(noun) to \(place). A backup was saved."
+            clearBatchSelection()
+        }
+        // A category list loses the row: the next one takes its place.
+        selectRowAfterMove(visibleBefore: visible.map(\.id))
     }
 
     /// Saves, or puts the catalog back as it is on disk when the save fails
@@ -1214,6 +1357,60 @@ struct ProjectListView: View {
         }
     }
 
+    /// Right-click > Refresh Info (Kika, 21 Dec: a repo's star count was old
+    /// and only a whole shelf could be refreshed): what GitHub owns, read
+    /// again for the picked repos, cloned or not, its description included.
+    private func refreshInfo(for projects: [ToolProject]) {
+        guard !isRefreshingInfo else { return }
+        let targets = projects.filter { !$0.githubURL.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard !targets.isEmpty else {
+            statusNotice = "No GitHub link to refresh."
+            return
+        }
+        let oneName = targets.count == 1 ? targets[0].name : nil
+        // Several repos: GitHub's descriptions replace the ones shown, so a
+        // labelled backup first, as for every batch change (review, 21 Dec).
+        if oneName == nil {
+            guard CatalogBackupService.writeSnapshot(
+                allProjects, folders: folders,
+                reason: "Before refreshing \(targets.count) repos from GitHub") else {
+                statusNotice = Self.backupFailedNotice
+                return
+            }
+        }
+        isRefreshingInfo = true
+        statusNotice = oneName.map { "Refreshing \($0)…" } ?? "Refreshing \(targets.count) repos… 0 of \(targets.count)"
+        Task { @MainActor in
+            let result = await RepoInfoRefreshService.refresh(targets, context: modelContext,
+                                                              replacingDescription: true) { done, total in
+                if oneName == nil { statusNotice = "Refreshing \(total) repos… \(done) of \(total)" }
+            }
+            isRefreshingInfo = false
+            AppRefreshBus.emit(.catalogStateUpdated)
+            if let oneName, result.checked == 1 {
+                statusNotice = Self.oneRefreshSummary(result, name: oneName)
+            } else {
+                statusNotice = refreshSummary(result, shelf: nil)
+            }
+            let gone = result.notFound.filter { $0.status != .yardSale }
+            if !gone.isEmpty {
+                pendingGoneMove = GoneRepos(ids: gone.map(\.id), names: gone.map(\.name))
+            }
+        }
+    }
+
+    /// "Refreshed reshelf from GitHub: new star count and description."
+    static func oneRefreshSummary(_ result: RepoInfoRefreshService.Result, name: String) -> String {
+        var changed: [String] = []
+        if result.starsChanged > 0 { changed.append("star count") }
+        if result.licensesChanged > 0 { changed.append("license") }
+        if result.descriptionsChanged > 0 { changed.append("description") }
+        guard !changed.isEmpty else { return "Refreshed \(name) from GitHub. Its stars, license and description are the same." }
+        let list = changed.count == 1 ? changed[0]
+            : changed.dropLast().joined(separator: ", ") + " and " + changed.last!
+        return "Refreshed \(name) from GitHub: new \(list)."
+    }
+
     /// The yes from the "not found" dialog: a labelled backup, then the move.
     /// Never deletes. Rows removed while the dialog was up are skipped.
     private func performGoneReposMove(_ gone: GoneRepos) {
@@ -1232,9 +1429,10 @@ struct ProjectListView: View {
     }
 
     private func refreshSummary(_ result: RepoInfoRefreshService.Result,
-                                shelf: ProjectStatus) -> String {
-        var parts = ["Refreshed \(result.checked) \(shelf.displayName) repo\(result.checked == 1 ? "" : "s")"]
-        parts.append("\(result.starsChanged) star count\(result.starsChanged == 1 ? "" : "s") and \(result.licensesChanged) license\(result.licensesChanged == 1 ? "" : "s") changed")
+                                shelf: ProjectStatus?) -> String {
+        let shelfName = shelf.map { "\($0.displayName) " } ?? ""
+        var parts = ["Refreshed \(result.checked) \(shelfName)repo\(result.checked == 1 ? "" : "s")"]
+        parts.append("\(result.starsChanged) star count\(result.starsChanged == 1 ? "" : "s"), \(result.licensesChanged) license\(result.licensesChanged == 1 ? "" : "s") and \(result.descriptionsChanged) description\(result.descriptionsChanged == 1 ? "" : "s") changed")
         if !result.notFound.isEmpty {
             let names = result.notFound.prefix(3).map(\.name).joined(separator: ", ")
             let more = result.notFound.count > 3 ? ", …" : ""
@@ -1350,6 +1548,8 @@ struct ProjectListView: View {
         let fits: FitsListModel?
         let unfiltered: [ToolProject]
         let filtered: ListFilter.Outcome
+        /// The table's rows: plain copies of `filtered.visible`, in its order.
+        let rows: [RepoRow]
         /// What the tag bar offers next (a tag list only).
         let tagSuggestions: [TagNarrowing.Suggestion]
     }
@@ -1375,7 +1575,9 @@ struct ProjectListView: View {
                                                        picked: [tagKey] + narrowingTags.map(\.key),
                                                        isUseful: SidebarTagRanking.isUseful)
             }
-            return ListOutcome(fits: fits, unfiltered: unfiltered, filtered: filtered,
+            let facts = factsForList
+            let rows = filtered.visible.map { RepoRow($0, facts: facts, fitsRepoName: fits?.repo.displayName) }
+            return ListOutcome(fits: fits, unfiltered: unfiltered, filtered: filtered, rows: rows,
                                tagSuggestions: suggestions)
         }
     }
@@ -1402,60 +1604,6 @@ struct ProjectListView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 24)
-    }
-
-    /// The catalog list's Sort button: what to sort by, then which way, with
-    /// the direction's words following the field (Kika, 18 Dec).
-    private var catalogSortMenu: some View {
-        let current = catalogSort
-        return Menu {
-            Picker("Sort by", selection: $sortField) {
-                ForEach(CatalogSort.Field.allCases) { field in
-                    Label(field.displayName, systemImage: field.icon).tag(field)
-                }
-            }
-            .pickerStyle(.inline)
-            Picker("Direction", selection: $sortDirection) {
-                // Words only: "A to Z" with a down arrow read the wrong way
-                // round (review 18 Dec).
-                ForEach(CatalogSort.Direction.allCases) { direction in
-                    Text(current.field.label(direction)).tag(direction)
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            // The order in words when it is not the default, as the Language
-            // button names its filter (review 18 Dec).
-            SortMenuLabel(text: current.field == CatalogSort.standard.field
-                          && current.direction == CatalogSort.standard.direction ? nil : current.summary)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Sort: \(current.summary)")
-        .accessibilityLabel("Sort: \(current.summary)")
-        .titlebarClickable()
-    }
-
-    /// A fits list's Sort button (Best Fit first); its order is its own.
-    private func sortMenu(selection: Binding<String>, options: [CatalogSortOrder],
-                          current: CatalogSortOrder) -> some View {
-        Menu {
-            Picker("Sort by", selection: selection) {
-                ForEach(options) { order in
-                    Label(order.displayName, systemImage: order.icon).tag(order.rawValue)
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            SortMenuLabel()
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("Sort: \(current.displayName)")
-        .accessibilityLabel("Sort: \(current.displayName)")
-        .titlebarClickable()
     }
 
     /// What the list is showing. A folder selection names the folder; a folder
@@ -1601,206 +1749,294 @@ struct ProjectListView: View {
     }
 }
 
-struct ProjectRowView: View, Equatable {
-    let project: ToolProject
-    var isSelected: Bool = false
-    /// Captured status value so `.equatable()` detects a shelf move (status changes
-    /// but the project reference stays the same, so we can't read it live in `==`).
-    var statusKey: String = ""
-    var isCloning: Bool = false
-    var isClonedLocally: Bool = false
-    /// Local clone is behind its upstream (updates available to pull).
-    var isBehind: Bool = false
-    /// The clone has tracked edits, so Pull will skip it (known only after a
-    /// check: selecting it, Check Clones for Updates, Pull).
-    var hasLocalEdits: Bool = false
-    var hasNoClearLicense: Bool = false
-    /// A fit of one of her repos that was not in the run before.
-    var isNewFit: Bool = false
-    /// In a fits list the shelf is named on the row ("Top Shelf · macOS"):
-    /// the list is ordered by fit, so there are no shelf headings.
-    var showsShelf: Bool = false
-    /// The UI mark (round 3).
-    var likesUI: Bool = false
-    /// Where its code went: in a fits list only that repo ("picked"),
-    /// elsewhere all of them. Empty: not reshelfed.
-    var reshelfedIn: String = ""
-    /// Captured text and icon presence, for the same reason as `statusKey`: an
-    /// edit or a fetched icon changes the project but not the reference.
-    var contentKey: String = ""
-    /// Carries the modifier keys held at click time so the list can tell a
-    /// plain click from ⌘-click (toggle into batch) and ⇧-click (extend).
-    var onSelect: ((EventModifiers) -> Void)?
+/// The repo list as a table (Kika, 21 Dec: "more suited to the app
+/// concept"). One line a repo, rows shaded in turn. Tags live in the details
+/// panel, not here. A picked row's category is a menu of the fixed list.
+private struct CatalogTable<MenuContent: View>: View {
+    /// Plain copies, not the models: a cell that reads a SwiftData model is
+    /// watched for changes, and with every row scrolled in SwiftUI dropped
+    /// and set up that watching again (most of the time a scroll took, 21 Dec).
+    let rows: [RepoRow]
+    @Binding var selection: Set<UUID>
+    let cloningIDs: Set<UUID>
+    let behindIDs: Set<UUID>
+    /// Clones with tracked edits, so Pull skips them (known only after a check).
+    let editedIDs: Set<UUID>
+    /// Fits that were not in the run before.
+    let newFitIDs: Set<UUID>
+    /// Changes when the table should take the selection again (a click on
+    /// empty space): a new value redraws the table.
+    let echo: Int
+    let onCategory: (String, UUID) -> Void
+    @ViewBuilder let menu: (Set<UUID>) -> MenuContent
 
-    @Environment(\.modelContext) private var modelContext
-
-    static func == (lhs: ProjectRowView, rhs: ProjectRowView) -> Bool {
-        lhs.project.id == rhs.project.id
-            && lhs.statusKey == rhs.statusKey
-            && lhs.isCloning == rhs.isCloning
-            && lhs.isClonedLocally == rhs.isClonedLocally
-            && lhs.isBehind == rhs.isBehind
-            && lhs.hasLocalEdits == rhs.hasLocalEdits
-            && lhs.hasNoClearLicense == rhs.hasNoClearLicense
-            && lhs.isNewFit == rhs.isNewFit
-            && lhs.showsShelf == rhs.showsShelf
-            && lhs.likesUI == rhs.likesUI
-            && lhs.reshelfedIn == rhs.reshelfedIn
-            && lhs.isSelected == rhs.isSelected
-            && lhs.contentKey == rhs.contentKey
-    }
-
-    static func contentKey(for project: ToolProject) -> String {
-        [project.name, project.shortDescription, project.category, project.license,
-         project.iconData == nil ? "" : "icon"].joined(separator: "\u{1F}")
-    }
+    /// Settings > Layout: which columns, in which order.
+    @AppStorage(ListColumnLayout.storageKey) private var columnsJSON = ""
 
     var body: some View {
-        HStack(spacing: 10) {
-            ProjectIcon(project: project)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(project.name)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                    if !reshelfedIn.isEmpty {
-                        ReshelfOwlMark(size: 12)
-                            .foregroundStyle(.secondary)
-                            .help("Reshelfed in \(reshelfedIn)")
-                    }
-                    if isNewFit {
-                        Circle()
-                            .fill(ShelfTheme.accent.opacity(0.7))
-                            .frame(width: 6, height: 6)
-                            .help("New since the run before")
-                    }
+        if #available(macOS 14.4, *) {
+            look(Table(rows, selection: $selection) {
+                TableColumnForEach(ListColumnLayout.decode(columnsJSON).visible, id: \.self) { column in
+                    TableColumn(header(column)) { row in cell(column, row) }
+                        .width(min: column.width.min, ideal: column.width.ideal, max: column.width.max)
                 }
-                Text(GitHubText.clean(project.shortDescription))
-                    .font(.system(size: 11))
+            })
+        } else {
+            // Before 14.4 a table cannot pick its columns: all of them, in order.
+            look(Table(rows, selection: $selection) {
+                TableColumn(header(.name)) { row in cell(.name, row) }
+                    .width(min: 140, ideal: 150)
+                TableColumn(header(.shelf)) { row in cell(.shelf, row) }
+                    .width(min: 34, ideal: 36, max: 48)
+                TableColumn(header(.category)) { row in cell(.category, row) }
+                    .width(min: 70, ideal: 86)
+                TableColumn(header(.language)) { row in cell(.language, row) }
+                    .width(min: 56, ideal: 70)
+                TableColumn(header(.stars)) { row in cell(.stars, row) }
+                    .width(min: 50, ideal: 60)
+                TableColumn(header(.license)) { row in cell(.license, row) }
+                    .width(min: 60, ideal: 80)
+                TableColumn(header(.updated)) { row in cell(.updated, row) }
+                    .width(min: 66, ideal: 78)
+                TableColumn(header(.cloned)) { row in cell(.cloned, row) }
+                    .width(min: 30, ideal: 34, max: 44)
+            })
+        }
+    }
+
+    /// Rows shaded in turn on the table's own color, the one the list's title
+    /// row and foot use too (Kika, 21 Dec: "fit the database color"). The
+    /// bordered style draws its column titles on a bar of their own, so rows
+    /// do not show through them.
+    private func look(_ table: some View) -> some View {
+        table
+            .contextMenu(forSelectionType: UUID.self) { ids in menu(ids) }
+            .tableStyle(.bordered(alternatesRowBackgrounds: true))
+            .font(.system(size: 12.5))
+            .scrollContentBackground(.hidden)
+            .background(ShelfTheme.table)
+            // The bordered style draws a light line along the top of the
+            // column titles, right under the list's own hairline: together
+            // they read as a glow (Kika, 21 Dec). Covered in the table's color.
+            .overlay(alignment: .top) {
+                ShelfTheme.table
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
+            }
+            // A new table for a new set of columns: a column taken away left
+            // its title on the column after it (seen on macOS 27.2).
+            .id(columnsJSON)
+    }
+
+    /// The Cloned row's icon as its title: the word does not fit.
+    private func header(_ column: ListColumn) -> Text {
+        column == .cloned ? Text(Image(systemName: SidebarItem.clonedSymbol)) : Text(column.title)
+    }
+
+    @ViewBuilder
+    private func cell(_ column: ListColumn, _ row: RepoRow) -> some View {
+        switch column {
+        case .name: nameCell(row)
+        case .shelf: shelfCell(row)
+        case .category: categoryCell(row)
+        case .language:
+            Text(row.language)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        case .stars:
+            Text(row.stars)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        case .license: licenseCell(row)
+        case .updated:
+            Text(row.updated)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        case .cloned: cloneCell(row)
+        }
+    }
+
+    /// Icon and name, then the marks: the owl (Reshelfed), the brush (UI),
+    /// and a dot for a fit new since the run before. The description on hover.
+    private func nameCell(_ row: RepoRow) -> some View {
+        HStack(spacing: 6) {
+            RepoIcon(id: row.id, data: row.iconData, size: 18)
+                .padding(.trailing, 2)
+            Text(row.name)
+                .fontWeight(.medium)
+                .lineLimit(1)
+            if !row.reshelfedIn.isEmpty {
+                ReshelfOwlMark(size: 11)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    // Cut to one line: the whole line on hover (review 18 Dec).
-                    .help(GitHubText.clean(project.shortDescription))
-                if let detail = detailLine {
-                    Text(detail)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .help(detail)
-                }
+                    .help("Reshelfed in \(row.reshelfedIn)")
             }
-
-            Spacer(minLength: 8)
-
-            // License, shelf and clone icons sit in fixed slots so they line up
-            // down the list; whichever apply show side by side.
-            HStack(spacing: 4) {
-                licenseIcon
-                    .frame(width: 16)
-                uiIcon
-                    .frame(width: 16)
-                shelfIcon
-                    .frame(width: 16)
-                cloneIcon
-                    .frame(width: 16)
+            if row.likesUI {
+                Image(systemName: ReshelfMarks.uiSymbol)
+                    .font(.system(size: 10))
+                    // Gray in the list: its shape says it (60/30/10 pass,
+                    // 20 Dec). The right-click menu keeps its colored icon.
+                    .foregroundStyle(.secondary)
+                    .help("UI: you like its look")
+            }
+            if newFitIDs.contains(row.id) {
+                Circle()
+                    .fill(ShelfTheme.accent.opacity(0.7))
+                    .frame(width: 6, height: 6)
+                    .help("New since the run before")
             }
         }
-        .padding(.vertical, 4)
-        .padding(.horizontal, 16)
-        .contentShape(Rectangle())
-        .background(isSelected ? ShelfTheme.selection : Color.clear)
-        .onTapGesture {
-            // SwiftUI's tap gesture doesn't carry modifiers on macOS; read them
-            // from the event that is still current when the handler runs.
-            var modifiers: EventModifiers = []
-            let flags = NSEvent.modifierFlags
-            if flags.contains(.command) { modifiers.insert(.command) }
-            if flags.contains(.shift) { modifiers.insert(.shift) }
-            onSelect?(modifiers)
-        }
+        .help(row.summary)
     }
 
-    /// Category, and in a fits list the shelf in front of it.
-    private var detailLine: String? {
-        // A GPL or AGPL fit says so (Kika, 11 Nov: can't ship in her App Store apps).
-        let copyleft = showsShelf && FitFilters.isStrongCopyleft(project.license)
-        let parts = (showsShelf ? [project.status.displayName] : []) + [project.category]
-            + (copyleft ? ["\(project.license): not for App Store apps"] : [])
-            + (hasLocalEdits ? ["local edits"] : [])
-        let line = parts.filter { !$0.isEmpty }.joined(separator: " · ")
-        return line.isEmpty ? nil : line
-    }
-
+    /// Top Shelf's sage star, Yard Sale's coral wave, nothing for The
+    /// Collector: the sidebar's symbols and tints.
     @ViewBuilder
-    private var licenseIcon: some View {
-        if hasNoClearLicense {
-            Image(systemName: "exclamationmark.triangle")
+    private func shelfCell(_ row: RepoRow) -> some View {
+        switch row.status {
+        case .topShelf, .yardSale:
+            let item: SidebarItem = row.status == .topShelf ? .topShelf : .yardSale
+            Image(systemName: row.status.sfSymbol)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .help("No clear license. \(LicenseGroup.noClearLicense.rule)")
-        } else {
-            Color.clear.frame(height: 1)
-        }
-    }
-
-    @ViewBuilder
-    private var uiIcon: some View {
-        if likesUI {
-            Image(systemName: ReshelfMarks.uiSymbol)
-                .font(.system(size: 11))
-                // Gray in the row: its shape says it (Kika's pick, 60/30/10
-                // pass, 20 Dec). The right-click menu keeps its colored icon.
-                .foregroundStyle(.secondary)
-                .help("UI: you like its look")
-        } else {
-            Color.clear.frame(height: 1)
-        }
-    }
-
-    /// Top Shelf = books, Yard Sale = tag; The Collector (the default) shows nothing.
-    /// Same symbols and tints as the sidebar's shelf rows.
-    @ViewBuilder
-    private var shelfIcon: some View {
-        switch project.status {
-        case .topShelf:
-            Image(systemName: ProjectStatus.topShelf.sfSymbol)
-                .font(.system(size: 11))
-                .foregroundStyle(SidebarItem.topShelf.sidebarTint ?? .secondary)
-                .help(ProjectStatus.topShelf.displayName)
-        case .yardSale:
-            Image(systemName: ProjectStatus.yardSale.sfSymbol)
-                .font(.system(size: 11))
-                .foregroundStyle(SidebarItem.yardSale.sidebarTint ?? .secondary)
-                .help(ProjectStatus.yardSale.displayName)
+                .foregroundStyle(item.sidebarTint ?? .secondary)
+                .frame(maxWidth: .infinity)
+                .help(row.status.displayName)
         case .collector:
-            Color.clear.frame(height: 1)
+            Text("")
         }
     }
 
+    /// Plain text; on a picked row a menu of the fixed categories, for the
+    /// batch when the row is one of it.
     @ViewBuilder
-    private var cloneIcon: some View {
-        if isCloning {
+    private func categoryCell(_ row: RepoRow) -> some View {
+        if selection.contains(row.id) {
+            let titles = SidebarItem.assignableCategoryTitles
+            Menu {
+                Picker("Category", selection: Binding(
+                    get: { row.category },
+                    set: { onCategory($0, row.id) })) {
+                    // A stored name outside the list stays as it is until a
+                    // pick changes it.
+                    // None, as in the Edit sheet: a repo with no category has
+                    // its tick, and a category can be taken off (review, 21 Dec).
+                    Text("None").tag("")
+                    if !row.category.isEmpty, !titles.contains(row.category) {
+                        Text(row.category).tag(row.category)
+                    }
+                    Divider()
+                    ForEach(titles, id: \.self) { title in
+                        Text(title).tag(title)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Text(row.category.isEmpty ? "None" : row.category)
+            }
+            .menuStyle(.borderlessButton)
+            .help(selection.count > 1 ? "Change the category of the \(selection.count) picked repos"
+                                      : "Change the category")
+        } else {
+            Text(row.category)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+    }
+
+    /// The license by name, a triangle for no clear license, and its rule on
+    /// hover. A GPL or AGPL fit says so (Kika, 11 Nov: can't ship in her App
+    /// Store apps).
+    private func licenseCell(_ row: RepoRow) -> some View {
+        HStack(spacing: 4) {
+            if row.noClearLicense {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 10))
+            }
+            Text(row.licenseText)
+                .lineLimit(1)
+        }
+        .foregroundStyle(.secondary)
+        .help(row.licenseRule)
+    }
+
+    /// Gray when cloned, orange with a dot when updates are waiting, a spinner
+    /// while cloning.
+    @ViewBuilder
+    private func cloneCell(_ row: RepoRow) -> some View {
+        if cloningIDs.contains(row.id) {
             ProgressView()
                 .controlSize(.small)
                 .scaleEffect(0.7)
+                .frame(maxWidth: .infinity)
                 .help("Cloning…")
-        } else if isClonedLocally {
+        } else if CatalogCloneService.existingClone(githubURL: row.githubURL) != nil {
+            let behind = behindIDs.contains(row.id)
+            let edits = editedIDs.contains(row.id) ? " It has local edits, so Pull skips it." : ""
             Image(systemName: SidebarItem.clonedSymbol)
                 .font(.system(size: 12))
-                .foregroundStyle(isBehind ? Color.orange : .secondary)
+                .foregroundStyle(behind ? Color.orange : .secondary)
                 .overlay(alignment: .topTrailing) {
-                    if isBehind {
+                    if behind {
                         Circle()
                             .fill(Color.orange)
                             .frame(width: 5, height: 5)
                             .offset(x: 2, y: -2)
                     }
                 }
-                .help(isBehind ? "Updates available — pull to update" : "Cloned to disk")
+                .frame(maxWidth: .infinity)
+                .help((behind ? "Updates available — pull to update." : "Cloned to disk.") + edits)
         } else {
-            Color.clear.frame(height: 1)
+            Text("")
         }
+    }
+}
+
+/// One row of the repo table, copied from the model once per list change
+/// (`currentList`), so drawing and scrolling never read SwiftData.
+struct RepoRow: Identifiable {
+    let id: UUID
+    let name: String
+    /// The description, cleaned: shown on hover over the name.
+    let summary: String
+    let iconData: Data?
+    let status: ProjectStatus
+    let category: String
+    let language: String
+    let stars: String
+    let githubURL: String
+    let noClearLicense: Bool
+    /// The license by name; in a fits list a GPL or AGPL one says it is not
+    /// for App Store apps (Kika, 11 Nov).
+    let licenseText: String
+    /// Its group's rule, on hover.
+    let licenseRule: String
+    /// Month and year: the whole date is in the inspector.
+    let updated: String
+    let likesUI: Bool
+    /// Where its code went: in a fits list only that repo, elsewhere all of them.
+    let reshelfedIn: String
+
+    init(_ project: ToolProject, facts: [String: RepoFacts], fitsRepoName: String?) {
+        id = project.id
+        name = project.name
+        summary = GitHubText.clean(project.shortDescription)
+        iconData = project.iconData
+        status = project.status
+        category = project.category
+        language = ListFilter.language(of: project, facts: facts)
+        stars = project.stars
+        githubURL = project.githubURL
+        noClearLicense = project.hasNoClearLicense
+        let licenseName = LicenseGroup.displayName(for: project.license)
+        licenseText = fitsRepoName != nil && FitFilters.isStrongCopyleft(project.license)
+            ? "\(licenseName) · not for App Store apps" : licenseName
+        licenseRule = LicenseGroup.menuLine(for: project.license)
+        updated = project.lastUpdatedDate.map { $0.formatted(.dateTime.month(.abbreviated).year()) } ?? ""
+        likesUI = project.likesUI
+        reshelfedIn = fitsRepoName.map { project.isUsed(in: $0) ? $0 : "" }
+            ?? project.usedIn.joined(separator: ", ")
     }
 }
 
@@ -1831,28 +2067,78 @@ private struct CatalogEventHandlers: ViewModifier {
     }
 }
 
-/// The Sort button's icon, with its own hover state.
-private struct SortMenuLabel: View {
-    var text: String? = nil
-    @State private var isHovering = false
+/// An active language or UI filter in the list's title row, with an x that
+/// clears it: the search chip's look.
+private struct HeaderFilterChip: View {
+    let text: String
+    /// The filter's column icon: Language, or License when only it is on.
+    let icon: String
+    /// Where the filter is changed.
+    let hint: String
+    let onClear: () -> Void
 
     var body: some View {
         HStack(spacing: 4) {
-            HeaderMenuIconImage(systemImage: "arrow.up.arrow.down", isHovering: isHovering)
-            if let text {
-                Text(text)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(ShelfTheme.ink.opacity(isHovering ? HeaderIconImage.hover : HeaderIconImage.rest))
-                    .lineLimit(1)
-                    .padding(.trailing, 6)
+            Image(systemName: icon)
+                .font(.system(size: 9))
+            Text(text)
+                .font(.system(size: 11))
+                .lineLimit(1)
+            Button(action: onClear) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 10))
             }
+            .buttonStyle(.plain)
+            .help("Show all repos")
+            .accessibilityLabel("Clear the filter")
+            .titlebarClickable(action: onClear)
         }
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(Color.primary.opacity(text == nil ? 0 : 0.06))
-        )
-        .contentShape(Rectangle())
-        .headerIconHover($isHovering)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+        .help("Showing \(text). \(hint)")
+    }
+}
+
+/// A menu item that runs a closure, ticked when `on`.
+final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, on: Bool = false, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+        state = on ? .on : .off
+    }
+
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func fire() { handler() }
+}
+
+/// Kept out of the list's long view chain: what follows a new table and a
+/// pick from outside it.
+private struct TableRebuildKeeping: ViewModifier {
+    /// The sort and the column layout: each change makes a new table, which
+    /// opens at its top, so the picked repo is scrolled back into view.
+    let sortKey: String
+    let listSelection: CatalogListSelection?
+    @Binding var batchSelection: Set<UUID>
+    @Binding var pendingRevealID: UUID?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: sortKey) { _, _ in pendingRevealID = listSelection?.projectID }
+            // A repo picked from outside the table (Search, a capture already
+            // on the shelf) while a batch is picked: the batch goes, so the
+            // repo shown is the one lit and ⌘T moves it (review, 21 Dec). The
+            // table never picks a row outside its batch.
+            .onChange(of: listSelection) { _, new in
+                if let id = new?.projectID, !batchSelection.isEmpty, !batchSelection.contains(id) {
+                    batchSelection.removeAll()
+                }
+            }
     }
 }
 
@@ -1952,69 +2238,386 @@ private struct ColumnEdgeReader: NSViewRepresentable {
     }
 }
 
-/// Up and Down arrows for the repo list (review 18 Dec): only in the catalog
-/// window, with no sheet open and no text field, sidebar or other list
-/// holding the keyboard, so they never steal a key from a field or the sidebar.
-private struct ListArrowKeys: NSViewRepresentable {
-    let onMove: (Int) -> Bool
+/// The AppKit table under the list's SwiftUI Table, found from a view laid
+/// out behind it: a jump from Search scrolls its row into view and gives the
+/// table the keyboard, so Up and Down go on from there.
+final class ListTableHandle: NSObject, NSMenuDelegate {
+    fileprivate weak var anchor: NSView?
 
-    func makeNSView(context: Context) -> MonitorView {
-        let view = MonitorView()
-        view.onMove = onMove
-        return view
+    /// The sorted column's arrow.
+    struct Indicator: Equatable {
+        let column: Int
+        let ascending: Bool
     }
 
-    func updateNSView(_ view: MonitorView, context: Context) {
-        view.onMove = onMove
+    var headerMenuBuilder: ((Int, NSMenu) -> Void)?
+    var headerClick: ((Int) -> Void)?
+    private var indicator: Indicator?
+    private lazy var headerMenu: NSMenu = {
+        let menu = NSMenu()
+        menu.delegate = self
+        return menu
+    }()
+    private lazy var headerClickRecognizer = NSClickGestureRecognizer(target: self, action: #selector(headerClicked(_:)))
+
+    /// The right-click menu of the column title under the pointer. Opened
+    /// another way (the keyboard, VoiceOver) the pointer can be anywhere: then
+    /// on no title, which has everything (review, 21 Dec).
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        MainActor.assumeIsolated {
+            guard let header = watchedTable?.headerView else { return }
+            let clicks: Set<NSEvent.EventType> = [.rightMouseDown, .rightMouseUp, .leftMouseDown,
+                                                  .leftMouseUp, .otherMouseDown, .otherMouseUp]
+            var index = -1
+            if let event = NSApp.currentEvent, clicks.contains(event.type) {
+                index = header.column(at: header.convert(event.locationInWindow, from: nil))
+            }
+            headerMenuBuilder?(index, menu)
+        }
     }
 
-    final class MonitorView: NSView {
-        var onMove: ((Int) -> Bool)?
-        private var monitor: Any?
+    /// A click on a title sorts; a click on the edge between two (where a
+    /// drag resizes) does not.
+    @objc private func headerClicked(_ recognizer: NSClickGestureRecognizer) {
+        MainActor.assumeIsolated {
+            guard let header = recognizer.view as? NSTableHeaderView else { return }
+            let point = recognizer.location(in: header)
+            let index = header.column(at: point)
+            guard index >= 0 else { return }
+            let rect = header.headerRect(ofColumn: index)
+            guard point.x - rect.minX > 4, rect.maxX - point.x > 4 else { return }
+            headerClick?(index)
+        }
+    }
 
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, let delta = self.delta(for: event) else { return event }
-                return (self.onMove?(delta) ?? false) ? nil : event
+    @MainActor
+    func setIndicator(_ new: Indicator?) {
+        indicator = new
+        if let table = watchedTable { applyIndicator(to: table) }
+    }
+
+    @MainActor
+    private func applyIndicator(to table: NSTableView) {
+        for (index, column) in table.tableColumns.enumerated() {
+            let image: NSImage? = indicator?.column == index
+                ? NSImage(named: indicator!.ascending ? "NSAscendingSortIndicator" : "NSDescendingSortIndicator")
+                : nil
+            if table.indicatorImage(in: column) !== image { table.setIndicatorImage(image, in: column) }
+        }
+    }
+
+    /// How far above the first row the clip can start: its inset and, on
+    /// macOS 27, the column titles that sit in its top (28 pt). Asked of the
+    /// clip, so a system that lays the titles out above it is right too
+    /// (review, 21 Dec).
+    @MainActor
+    private static func topInset(of table: NSTableView, in scroll: NSScrollView) -> CGFloat {
+        let clip = scroll.contentView
+        let farUp = NSRect(x: clip.bounds.minX, y: -1_000_000,
+                           width: clip.bounds.width, height: clip.bounds.height)
+        return max(0, -clip.constrainBoundsRect(farUp).origin.y)
+    }
+
+    /// The sidebar row already picked, clicked again: back to the top, as in
+    /// Photka (Kika, 21 Dec).
+    @MainActor
+    func scrollToTop() {
+        guard let table = tableView(), let scroll = table.enclosingScrollView else { return }
+        let clip = scroll.contentView
+        let top = NSPoint(x: clip.bounds.origin.x, y: -Self.topInset(of: table, in: scroll))
+        guard abs(clip.bounds.origin.y - top.y) > 0.5 else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            clip.animator().setBoundsOrigin(top)
+        } completionHandler: {
+            scroll.reflectScrolledClipView(clip)
+        }
+    }
+
+    /// false while the table is not on screen yet, or not yet as long as the list.
+    @MainActor
+    func reveal(row: Int) -> Bool {
+        guard let table = tableView(), row >= 0, row < table.numberOfRows,
+              let scroll = table.enclosingScrollView else { return false }
+        // Centered, as the list did: the clip runs under the column titles
+        // (its top inset), which a plain scrollRowToVisible leaves out.
+        let clip = scroll.contentView
+        let insets = scroll.contentInsets
+        let topInset = Self.topInset(of: table, in: scroll)
+        let visibleHeight = clip.bounds.height - topInset - insets.bottom
+        let lowest = -topInset
+        let highest = max(lowest, table.frame.height - clip.bounds.height + insets.bottom)
+        let y = min(max(table.rect(ofRow: row).midY - visibleHeight / 2 - topInset, lowest), highest)
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+        scroll.reflectScrolledClipView(clip)
+        focus(table, tries: 20)
+        return true
+    }
+
+    /// Gives the table the keyboard, so Up and Down go on from the row just
+    /// shown. Search's sheet is often still closing when the row is shown:
+    /// then once it has gone (review, 21 Dec).
+    @MainActor
+    private func focus(_ table: NSTableView, tries: Int) {
+        guard let window = table.window else { return }
+        guard window.attachedSheet != nil else {
+            window.makeFirstResponder(table)
+            return
+        }
+        guard tries > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak table] in
+            MainActor.assumeIsolated {
+                guard let self, let table else { return }
+                self.focus(table, tries: tries - 1)
             }
         }
+    }
 
-        private func delta(for event: NSEvent) -> Int? {
-            // Arrow keys carry the function and keypad flags themselves.
-            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                .subtracting([.function, .numericPad])
-            guard mods.isEmpty,
-                  let window, event.window === window,
-                  window.attachedSheet == nil,
-                  !(window.firstResponder is NSText),
-                  !(window.firstResponder is NSTableView)
-            else { return nil }
-            switch event.keyCode {
-            case 125: return 1    // Down
-            case 126: return -1   // Up
-            default: return nil
+    /// Up or Down while nothing else takes them (no text field, no other
+    /// list, no sheet): the table gets the keyboard and moves. The table
+    /// answers arrows only once it has the keyboard, and at launch or after
+    /// the list is rebuilt nothing has (the old list's rule; review, 21 Dec).
+    @MainActor
+    fileprivate func takeArrowKey(_ event: NSEvent) {
+        // Only when nothing has the keyboard: a field, a list or a button
+        // reached with Tab keeps its own arrows (review, 21 Dec).
+        guard event.keyCode == 125 || event.keyCode == 126,
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                .subtracting([.function, .numericPad]).isEmpty,
+              let table = watchedTable, let window = table.window,
+              event.window === window, window.attachedSheet == nil,
+              window.firstResponder == nil || window.firstResponder === window
+        else { return }
+        window.makeFirstResponder(table)
+    }
+
+    /// Columns wider than the list (seen at launch with a column hidden: the
+    /// table is first laid out wider, then not shrunk back) are fitted again.
+    /// The table being watched, and its column notices.
+    private weak var watchedTable: NSTableView?
+    /// The anchor that found it: while that anchor counts, the table is used
+    /// again without searching the window (a resize asks every frame).
+    private weak var watchedAnchor: NSView?
+    private var observers: [NSObjectProtocol] = []
+    private var fitPending = false
+
+    @MainActor
+    func fitColumns() {
+        guard let table = tableView(), let scroll = table.enclosingScrollView else { return }
+        watch(table)
+        fixRowHeight(table)
+        // Never while she drags a column edge: that width is hers.
+        guard (table.headerView?.resizedColumn ?? -1) < 0 else { return }
+        let used = table.tableColumns.reduce(0) { $0 + $1.width }
+            + CGFloat(table.tableColumns.count) * table.intercellSpacing.width
+        // What she sees: on macOS 26+ the scroll view runs under the sidebar
+        // and starts its content after an inset. At launch the table can
+        // fill its columns to the whole width before the inset comes, and
+        // the end of the row then sits under the inspector.
+        let visible = scroll.contentView.bounds.width - scroll.contentInsets.left - scroll.contentInsets.right
+        guard visible > 0, used > visible + 1 else { return }
+        if table.frame.width > visible + 1 {
+            table.setFrameSize(NSSize(width: visible, height: table.frame.height))
+        }
+        table.sizeToFit()
+    }
+
+    /// Every row is one line, so one height: the table measured each row's
+    /// SwiftUI layout as it scrolled in (most of what a scroll cost after the
+    /// row copies, 21 Dec). The height stays the one SwiftUI sets.
+    @MainActor
+    private func fixRowHeight(_ table: NSTableView) {
+        if table.usesAutomaticRowHeights { table.usesAutomaticRowHeights = false }
+    }
+
+    /// The table widens its columns when it has room (at launch the list is
+    /// wide until the inspector slides in) and does not narrow them again
+    /// when the room goes, so a column change and a change of the list's
+    /// size are both checked, in one pass per burst.
+    @MainActor
+    private func watch(_ table: NSTableView) {
+        watchedAnchor = anchor
+        guard table !== watchedTable else { return }
+        fixRowHeight(table)
+        if let header = table.headerView {
+            header.menu = headerMenu
+            headerClickRecognizer.view?.removeGestureRecognizer(headerClickRecognizer)
+            header.addGestureRecognizer(headerClickRecognizer)
+        }
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        watchedTable = table
+        let center = NotificationCenter.default
+        let refit: (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.fitPending else { return }
+                self.fitPending = true
+                DispatchQueue.main.async {
+                    self.fitPending = false
+                    self.fitColumns()
+                }
             }
         }
+        observers.append(center.addObserver(forName: NSTableView.columnDidResizeNotification,
+                                            object: table, queue: .main, using: refit))
+        if let scroll = table.enclosingScrollView {
+            scroll.postsFrameChangedNotifications = true
+            observers.append(center.addObserver(forName: NSView.frameDidChangeNotification,
+                                                object: scroll, queue: .main, using: refit))
+        }
+        applyIndicator(to: table)
+    }
 
-        deinit {
-            if let monitor { NSEvent.removeMonitor(monitor) }
+    deinit {
+        observers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    /// The table whose scroll view holds the anchor's center (the sidebar's
+    /// list is in another column).
+    @MainActor
+    private func tableView() -> NSTableView? {
+        guard let anchor, let root = anchor.window?.contentView else { return nil }
+        if let table = watchedTable, table.window != nil, anchor === watchedAnchor { return table }
+        let frame = anchor.convert(anchor.bounds, to: nil)
+        let center = NSPoint(x: frame.midX, y: frame.midY)
+        var stack: [NSView] = [root]
+        while let view = stack.popLast() {
+            if let table = view as? NSTableView {
+                if let scroll = table.enclosingScrollView,
+                   scroll.convert(scroll.bounds, to: nil).contains(center) {
+                    return table
+                }
+                // Another table (the sidebar's): its rows are not searched.
+                continue
+            }
+            stack.append(contentsOf: view.subviews)
+        }
+        return nil
+    }
+
+    /// The anchor left the window for good (the window closed): nothing here
+    /// keeps the list's view, so the handle and its notices go with it (the
+    /// title closures held the view, which holds the handle).
+    @MainActor
+    fileprivate func detach() {
+        headerMenuBuilder = nil
+        headerClick = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        headerClickRecognizer.view?.removeGestureRecognizer(headerClickRecognizer)
+        watchedTable = nil
+        watchedAnchor = nil
+        anchor = nil
+    }
+}
+
+/// The repo table's shaded rows in light (Kika, 21 Dec: she could not see
+/// them). AppKit takes a table's two row colors from NSColor's class
+/// property, for every table (macOS 27 asks the old name,
+/// `controlAlternatingRowBackgroundColors`; the new one is changed too in
+/// case a later system asks it). Only the repo table shades its rows, so the
+/// app's answer is changed once, at launch: white and `ShelfTheme.stripeNS`
+/// in light, the system's own pair in dark.
+enum TableStripes {
+    private static var installed = false
+
+    @MainActor
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        for name in ["alternatingContentBackgroundColors", "controlAlternatingRowBackgroundColors"] {
+            let selector = NSSelectorFromString(name)
+            guard let method = class_getClassMethod(NSColor.self, selector) else { continue }
+            typealias Getter = @convention(c) (AnyClass, Selector) -> NSArray
+            let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
+            let system = original(NSColor.self, selector) as? [NSColor] ?? []
+            guard system.count >= 2 else { continue }
+            let pair: NSArray = [ShelfTheme.tableNSOver(system[0]), ShelfTheme.stripeNS(dark: system[1])]
+            let replacement: @convention(block) (AnyObject) -> NSArray = { _ in pair }
+            method_setImplementation(method, imp_implementationWithBlock(replacement))
         }
     }
 }
 
-/// The selected row's place in the list's visible part, for Up and Down.
-final class KeyStepFrames {
-    static let space = "catalogList"
-    var viewport: CGFloat = 0
-    var selected: (id: UUID, frame: CGRect)?
+/// The anchor counts only while it is in the window: when the table is
+/// rebuilt (a new list) SwiftUI updates the old one after making the new one,
+/// so the last view to join the window is the one to use.
+private struct ListTableAnchor: NSViewRepresentable {
+    let handle: ListTableHandle
+    let headerMenu: (Int, NSMenu) -> Void
+    let headerClick: (Int) -> Void
+    let sortIndicator: ListTableHandle.Indicator?
 
-    func shows(_ id: UUID) -> Bool {
-        guard let selected, selected.id == id, viewport > 0 else { return false }
-        return selected.frame.minY >= 0 && selected.frame.maxY <= viewport
+    func makeNSView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        update(view)
+        return view
+    }
+
+    func updateNSView(_ view: AnchorView, context: Context) {
+        update(view)
+    }
+
+    private func update(_ view: AnchorView) {
+        view.handle = handle
+        view.headerMenu = headerMenu
+        view.headerClick = headerClick
+        handle.headerMenuBuilder = headerMenu
+        handle.headerClick = headerClick
+        handle.setIndicator(sortIndicator)
+    }
+
+    final class AnchorView: NSView {
+        weak var handle: ListTableHandle?
+        /// Given to the handle again when this anchor joins the window: an
+        /// old anchor leaving first takes them away.
+        var headerMenu: ((Int, NSMenu) -> Void)?
+        var headerClick: ((Int) -> Void)?
+        private var keyMonitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        deinit {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        }
+
+        /// It has the table's frame: a new size may leave the columns too wide.
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, self.handle?.anchor === self else { return }
+                self.handle?.fitColumns()
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+            if window != nil {
+                handle?.anchor = self
+                handle?.headerMenuBuilder = headerMenu
+                handle?.headerClick = headerClick
+                // Looks at the key and passes it on: the table, once it has
+                // the keyboard, moves.
+                keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    if let self, self.handle?.anchor === self { self.handle?.takeArrowKey(event) }
+                    return event
+                }
+                // The table settles its columns over the first moments (the
+                // inspector slides in at launch): look again a few times.
+                for delay in [0.15, 0.5, 1.0, 2.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        guard let self, self.window != nil, self.handle?.anchor === self else { return }
+                        self.handle?.fitColumns()
+                    }
+                }
+            } else if handle?.anchor === self {
+                handle?.detach()
+            }
+        }
     }
 }
 

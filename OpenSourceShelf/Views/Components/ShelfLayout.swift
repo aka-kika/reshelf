@@ -15,14 +15,17 @@ enum ShelfLayout {
     /// inspector's first heading line.
     static let sidebarHeadingDrop: CGFloat = 17
     /// Extra leading inset for a header that sits at the window's top-left:
-    /// it clears the traffic lights and the sidebar button beside them (its
-    /// right edge at 122.5), so content starts at 132.
-    static let trafficLightHeaderInset: CGFloat = 116
+    /// it clears the traffic lights, the sidebar button and the search button
+    /// beside them (its right edge at 152.5), so content starts at 162.
+    static let trafficLightHeaderInset: CGFloat = 146
     /// The window's own sidebar and inspector buttons (Design Ops, Sidebar
     /// and Inspector): on the traffic lights' line, the sidebar button 38.5
     /// after the green light, the inspector button 26 from the right edge.
     /// They stay put when a panel closes.
     static let sidebarToggleCenter = CGPoint(x: 110.5, y: 26)
+    /// Search, beside the sidebar button (Kika, 21 Dec: it moved there from
+    /// the list's title row).
+    static let searchButtonCenter = CGPoint(x: 140.5, y: 26)
     static let inspectorToggleFromRight: CGFloat = 26
     /// Room a column's top row leaves at its right end for the inspector button.
     static let inspectorToggleRoom: CGFloat = 28

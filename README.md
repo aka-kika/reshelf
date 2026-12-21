@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/signed%20%26%20notarized-Developer%20ID-4c1" alt="signed and notarized with a Developer ID">
   <img src="https://img.shields.io/badge/auto--update-Sparkle-orange" alt="updates through Sparkle">
   <img src="https://img.shields.io/badge/AI-on--device%20only-8a63d2" alt="AI runs on-device only">
-  <a href="https://github.com/aka-kika/reshelf/releases/latest"><img src="https://img.shields.io/badge/version-1.19.0-1f8fff" alt="version 1.19.0"></a>
+  <a href="https://github.com/aka-kika/reshelf/releases/latest"><img src="https://img.shields.io/badge/version-1.20.0-1f8fff" alt="version 1.20.0"></a>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license: MIT">
 </p>
 
@@ -25,7 +25,7 @@ A local-first macOS app for cataloging the open-source GitHub repos you save. Pa
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/reshelf-catalog-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/reshelf-catalog-light.png">
-    <img src="assets/reshelf-catalog-light.png" alt="reshelf: a sidebar of shelves, My Repos, folders and categories, the repo list, and an inspector showing swiftui-introspect with its GitHub link, use cases, tags, notes, an up-to-date local copy and Reshelfed in quiet-notes" width="900">
+    <img src="assets/reshelf-catalog-light.png" alt="reshelf: a sidebar of shelves, My Repos, folders and categories, the repo list as a table (name, shelf, category, language, stars, license, updated, cloned), and an inspector showing tiptap with its GitHub link, use cases, tags, a note and a Clone Repo button" width="900">
   </picture>
 </p>
 
@@ -67,7 +67,7 @@ Copy a GitHub link and press **⌘V** anywhere in the window (or paste into **�
 **⌘K** is also the search: with an empty field it lists your recent searches and the repos you added last, and typing searches the whole shelf: names, descriptions, categories, tags and your notes. Tags that match show on top; pick one to open its list. Start with **#** (`#swift`) to search tags only, and **Return** opens the best matching tag.
 
 <p align="center">
-  <img src="assets/reshelf-search-dark.png" alt="reshelf: the search panel over the window, with a field that says Search repos or paste a GitHub link, a Recently Searched list and the recently added repos, in dark mode" width="900">
+  <img src="assets/reshelf-search-dark.png" alt="reshelf: the search panel over the window, with a field that says Search repos, #tags, or paste a GitHub link, a Recently Searched list and the recently added repos, in dark mode" width="900">
 </p>
 
 On Macs with Apple Intelligence, **Capture Assist** can fill in use cases, a note and tags right after you save, and a one-click backfill fills entries that have none. It runs on the device, needs no key, and never overwrites what you typed (Settings → Capture → Capture Assist).
@@ -76,16 +76,17 @@ On Macs with Apple Intelligence, **Capture Assist** can fill in use cases, a not
 
 - **Three shelves:** **Top Shelf** for keepers, **The Collector** (the default) and **Yard Sale** for maybe or let go. Move a repo with **⌘T**, **⌘Y** or **⌘⇧G**.
 - **Folders for a project:** clone thirty repos for one project and group them (right-click → **Folder**). Folders are separate from categories (what a repo *is*) and shelves (how much you value it). Deleting a folder only ungroups.
-- **Many at once:** **⌘-click** rows (or **⇧-click** a range), then move them to a shelf, add them to a folder, or remove their clones together.
-- **Browse by anything:** shelf, live category list, folders, tags (most used or recently added) or Cloned. Sort by Recently Added, Recently Updated, Name or Stars, either way round, and filter any list by language or **UI Only**.
+- **A table of repos:** one line a repo with its shelf, category, language, stars, license, last update on GitHub and clone. Click the category of the repo you picked to change it.
+- **Many at once:** **⌘-click** rows (or **⇧-click** a range), then move them to a shelf, change their category, add them to a folder, or remove their clones together.
+- **Browse by anything:** shelf, live category list, folders, tags (most used or recently added) or Cloned. Sort by Recently Added, Recently Updated, Name or Stars, either way round (click a column title, or right-click it), and filter any list by language or **UI Only** (right-click the Language title).
 - **Several tags at once:** on a tag list, the bar under the title offers the tags most common among those repos; each one you add keeps only the repos that have it too, and **Reset** goes back to All Repos. Add your own tags with the **+** in the details panel; right-click a tag to remove it.
 - **One part at a time:** the menu at the foot of the sidebar shows every section, or only My Repos, Folders, Categories or Tags under the Library.
-- **The UI mark:** right-click a repo whose app looks good and press the brush: the row shows a small brush, the inspector says "You like its look", and **UI Only** (the language menu above the list) filters any list to them.
+- **The UI mark:** right-click a repo whose app looks good and press the brush: the row shows a small brush, the inspector says "You like its look", and **UI Only** (right-click the Language column's title) filters any list to them.
 
 Right-click any repo for its shelf, the UI mark, its folder and Clone Repo, with the license on short lines right under it:
 
 <p align="center">
-  <img src="assets/reshelf-menu-light.png" alt="reshelf: the right-click menu on tiptap, with four icons on top (Top Shelf books, The Collector, Yard Sale tag, the UI brush), Folder, Clone Repo with its license line (MIT: permissive. Fine to reuse. Keep its copyright notice and license text with the code.) and Remove from Catalog" width="900">
+  <img src="assets/reshelf-menu-light.png" alt="reshelf: the right-click menu on tiptap, with four icons on top (Top Shelf star, The Collector cabinet, Yard Sale wave, the UI brush), Folder, Refresh Info, Clone Repo with its license line (MIT, fine to reuse) and Remove from Catalog" width="900">
 </p>
 
 | Shortcut | Action |
@@ -100,7 +101,7 @@ Right-click any repo for its shelf, the UI mark, its folder and Clone Repo, with
 | ⌘⇧I | Import a catalog from JSON |
 | ⌘S / ⌘I | Show or hide the sidebar / inspector |
 
-reshelf follows macOS between light and dark, or you set it in **Settings → General**, where you can also turn scroll bars on. Every picture on this page comes in both: GitHub shows the one that matches your theme. Drag the sidebar and inspector edges to resize them; **Settings → Layout** shows, hides and reorders the sections of the sidebar and the inspector. With Increase Contrast on in macOS, lines, labels and icons get stronger.
+reshelf follows macOS between light and dark, or you set it in **Settings → General**, where you can also turn scroll bars on. Every picture on this page comes in both: GitHub shows the one that matches your theme. Drag the sidebar and inspector edges to resize them; **Settings → Layout** shows, hides and reorders the sidebar's and the inspector's sections and the list's columns. With Increase Contrast on in macOS, lines, labels and icons get stronger.
 
 ## Clones in one tidy folder
 
@@ -118,7 +119,13 @@ Right-click a repo → **Clone Repo**. Full clones land at `~/reshelf/repos/<Cat
 A read-only `git ls-remote` tells you which clones are behind, and the details panel lists the newest commits a Pull would bring. **Pull** updates one, **Check Clones for Updates** (⌘⇧U) sweeps them all, and right-click a folder → **Pull Repos** updates one project's clones. Remove Local Clone moves a clone to the Trash.
 
 <p align="center">
-  <img src="assets/reshelf-cloned-dark.png" alt="reshelf: the Cloned filter with three cloned repos, and the inspector's Local Copy saying Up to date, with Reveal in Finder and Open in, in dark mode" width="900">
+  <img src="assets/reshelf-cloned-dark.png" alt="reshelf: the Cloned filter with three cloned repos, one with an orange dot for updates waiting, and the inspector's Local Copy for cortex saying Up to date, with Reveal in Finder and Open in, in dark mode" width="900">
+</p>
+
+A clone that is behind shows **Updates available** with a **Pull** button, and under it the newest commits a Pull would bring, with a link to every change on GitHub:
+
+<p align="center">
+  <img src="assets/reshelf-changelog-dark.png" alt="reshelf: the Cloned filter with claude-status picked; its Local Copy says Updates available, with a Pull button and a Changelog of the five newest upstream commits and a link to see all changes on GitHub, in dark mode" width="900">
 </p>
 
 ## Licenses in plain words
@@ -133,7 +140,13 @@ Every license falls in one of four groups, and reshelf and its agent skill use t
 Cloning to read is fine for every repo. The license line sits beside every Clone button (inspector and right-click menu), and before you clone a repo that is not permissive, reshelf says its license and asks once. Repos with no clear license are never offered as fits. An ⓘ next to any license explains in plain language what you can do and what you must do.
 
 <p align="center">
-  <img src="assets/reshelf-license-light.png" alt="reshelf: the inspector for an AGPL-3.0 repo, with a box saying share-alike, read and learn, its code goes only into a project under a license that allows it, and the same line beside Clone Repo" width="900">
+  <img src="assets/reshelf-license-light.png" alt="reshelf: the inspector for grafana, an AGPL-3.0 repo, with a box saying share-alike, read and learn, its code goes only into a project under a license that allows it" width="900">
+</p>
+
+The ⓘ beside a license opens what it lets you do and what it asks of you:
+
+<p align="center">
+  <img src="assets/reshelf-license-info-permissive-light.png" alt="reshelf: the license box for MIT, Permissive, listing what you can do (commercial use, modify, distribute, private use, sublicense) and what you must do (keep the copyright and license notice)" width="900">
 </p>
 
 ## See what fits your own projects
@@ -141,7 +154,7 @@ Cloning to read is fine for every repo. The license line sits beside every Clone
 Press the **+** next to **My Repos** and tick your GitHub repos. Click one and the list shows the repos on your shelf that fit it, best first, each with a one-line **Why it fits** in the inspector, written on your Mac by Apple Intelligence (on a Mac without it, the line names the words they share). Fits run only when you ask (adding a repo, **New Fits**, **Analyze All Fits**), never in the background. **Settings → Fits** sets how many, same language only, recently updated, and hiding GPL, AGPL or archived repos.
 
 <p align="center">
-  <img src="assets/reshelf-fits-dark.png" alt="reshelf: the fits of the sample repo quiet-notes, tiptap first with a dot for new, then swiftui-introspect, swift-composable-architecture and excalidraw, each with its shelf; the inspector opens with Why it fits quiet-notes, in dark mode" width="900">
+  <img src="assets/reshelf-fits-dark.png" alt="reshelf: the fits of the repo mcpock, three shelf repos best first with a dot for new, each with its shelf; the inspector for ftop opens with Why it fits mcpock, in dark mode" width="900">
 </p>
 
 Your agent reads the same list (`shelf.py fits`), and once it has checked a repo's fits it hides the ones that do not fit, so the next session starts from what is left.
@@ -173,7 +186,7 @@ When your agent uses code from a shelf repo in one of your projects, it does two
 A repo is marked only when its code goes into your project, after the license check: a repo with no clear license or a limited-use license is never marked, and a share-alike one only when your project's license allows it. Learning from a repo without copying its code leaves no mark.
 
 <p align="center">
-  <img src="assets/reshelf-reshelfed-dark.png" alt="reshelf: the Reshelfed list (swiftui-introspect, tiptap, stats and gum, each with the owl beside its name); the inspector for tiptap ends with UI: You like its look and Reshelfed in quiet-notes, in dark mode" width="900">
+  <img src="assets/reshelf-reshelfed-dark.png" alt="reshelf: the Reshelfed list (lobe-icons, claude-status, syrtis, cortex and SkillDeck, each with the owl beside its name); the inspector for syrtis ends with Reshelfed in mcpock, in dark mode" width="900">
 </p>
 
 Built something that talks to reshelf, like a script or another integration? Open an issue or a pull request with a link, or add it under `extras/`.
@@ -221,7 +234,7 @@ I kept finding great open-source repos in browser tabs, GitHub stars and links I
 
 ## Release
 
-Releases are signed, notarized universal DMGs on the [Releases](https://github.com/aka-kika/reshelf/releases) page; notes per version are in [CHANGELOG.md](CHANGELOG.md) and [docs/release-notes/](docs/release-notes/). The newest is 1.19.0.
+Releases are signed, notarized universal DMGs on the [Releases](https://github.com/aka-kika/reshelf/releases) page; notes per version are in [CHANGELOG.md](CHANGELOG.md) and [docs/release-notes/](docs/release-notes/). The newest is 1.20.0.
 
 ## Contributing
 

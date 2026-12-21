@@ -293,6 +293,28 @@ r = run(live, "used", "Mole", "--what", "x", "--dry-run", "--compatible", cwd=pr
 if r.returncode != 0 or "Dry run" not in r.stdout:
     fail("used goes on for share-alike with --compatible: " + r.stdout + r.stderr)
 
+# 11a. An idea is recorded from any license (no code copied), and the line says so (21 Dec).
+r = run(live, "used", "nolicense", "--what", "the menu layout", "--idea", cwd=proj)
+ack = open(os.path.join(proj, "ACKNOWLEDGEMENTS.md")).read()
+if r.returncode != 0 or "nolicense" not in ack or "idea: the menu layout" not in ack:
+    fail("an idea from a repo with no license is recorded: " + r.stdout + r.stderr)
+if "its license does not limit it" not in r.stdout or "Keep" in r.stdout.split("Recorded:")[-1].split("A GitHub star")[0]:
+    fail("an idea gets no code notice: " + r.stdout)
+inbox_lines = [json.loads(l) for l in open(os.path.join(live, "used-inbox.jsonl")) if l.strip()]
+if not any(e.get("kind") == "idea" and e["repo"].endswith("/nolicense") for e in inbox_lines):
+    fail("the inbox line says idea: " + str(inbox_lines))
+r = run(live, "used", "uninstally", "--what", "its look", "--idea", cwd=proj)
+if "already thanks" not in r.stdout:
+    fail("an idea after code adds no line: " + r.stdout)
+r = run(live, "used", "Mole", "--what", "the panel layout", "--idea", cwd=proj)
+r = run(live, "used", "Mole", "--what", "the panel code", "--compatible", cwd=proj)
+ack = open(os.path.join(proj, "ACKNOWLEDGEMENTS.md")).read()
+if "idea: the panel layout" not in ack or "the panel code" not in ack:
+    fail("code after an idea gets its own line: " + r.stdout + r.stderr + ack)
+r = run(live, "used", "ncrepo", "--what", "x", cwd=proj)
+if "record that with --idea" not in r.stderr:
+    fail("a refusal points at --idea: " + r.stderr)
+
 # 11b. Limited use (non-commercial, no derivatives) is refused even with --compatible.
 r = run(live, "used", "ncrepo", "--what", "x", "--compatible", cwd=proj)
 if r.returncode == 0 or "must not be copied" not in r.stderr:

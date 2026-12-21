@@ -29,7 +29,7 @@ something you saved, it:
 It never changes the files in a clone. What it can write: a new clone of a repo that is
 already on your shelf, after you approve it, plus a marker inside `.git` so the app knows
 reshelf made it; a thank-you line in your project's `ACKNOWLEDGEMENTS.md` and a line in
-`~/reshelf/used-inbox.jsonl` when it borrowed code; a line in `~/reshelf/fits-inbox.jsonl`
+`~/reshelf/used-inbox.jsonl` when a shelf repo's code or idea went into your project; a line in `~/reshelf/fits-inbox.jsonl`
 for each fit it checked; and a GitHub star, only after your yes. In the default clone folder it adds that marker to clones
 that predate it. A checkout in a custom clone folder counts only when it already has
 the marker, and this script never adds one there.

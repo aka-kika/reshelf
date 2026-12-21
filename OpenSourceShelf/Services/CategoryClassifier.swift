@@ -76,9 +76,13 @@ enum CategoryClassifier {
         "Design": "Frontend",
     ]
 
+    /// A raw language name is always re-scored. An empty category only on a
+    /// classifier bump: None picked in the list or the Edit sheet stays None
+    /// (review, 21 Dec: the launch pass filled it again); capture classifies
+    /// new repos itself.
     static func shouldReclassify(_ category: String, force: Bool) -> Bool {
         let trimmed = category.trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty || isLanguageName(trimmed)
+        return (trimmed.isEmpty && force) || isLanguageName(trimmed)
     }
 
     // MARK: - Scoring

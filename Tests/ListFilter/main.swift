@@ -27,6 +27,28 @@ check("unknown language not listed", !counts.contains { $0.name.isEmpty })
 let kept = ListFilter.counts(projects, facts: facts, keeping: "Go")
 check("the picked language stays in the menu with 0", kept.last?.name == "Go" && kept.last?.count == 0)
 
+
+// License, like Language (21 Dec): by the name the list shows.
+do {
+    let mit = repo("lm"); mit.license = "MIT"
+    let gpl = repo("lg", ui: true); gpl.license = "GPL-3.0"
+    let none = repo("ln"); none.license = ""
+    let mit2 = repo("lm2", ui: true); mit2.license = "MIT"
+    let rows = [mit, gpl, none, mit2]
+    let all = ListFilter().evaluate(rows, facts: [:])
+    check("licenses counted by shown name, most first", all.licenses.map(\.name) == ["MIT", "GPL-3.0", "No license"]
+          && all.licenses.first?.count == 2)
+    let onlyMIT = ListFilter(license: "MIT").evaluate(rows, facts: [:])
+    check("a license keeps only its repos", onlyMIT.visible.map(\.name) == ["lm", "lm2"])
+    check("no license matches by its shown name", ListFilter(license: "No license").evaluate(rows, facts: [:]).visible.map(\.name) == ["ln"])
+    let mitUI = ListFilter(uiOnly: true, license: "MIT").evaluate(rows, facts: [:])
+    check("license and UI Only together", mitUI.visible.map(\.name) == ["lm2"] && mitUI.uiCount == 1)
+    check("license counts follow UI Only", ListFilter(uiOnly: true).evaluate(rows, facts: [:]).licenses.map(\.count).reduce(0, +) == 2)
+    check("the picked license stays with 0", ListFilter(license: "BSD-3-Clause").evaluate(rows, facts: [:]).licenses.contains { $0.name == "BSD-3-Clause" && $0.count == 0 })
+    check("keeps matches evaluate", ListFilter(license: "GPL-3.0").keeps(gpl, facts: [:]) && !ListFilter(license: "GPL-3.0").keeps(mit, facts: [:]))
+    check("title names the license", ListFilter(language: "Swift", uiOnly: true, license: "MIT").title == "Swift · MIT · UI")
+}
+
 check("no filter keeps every row", ListFilter().evaluate(projects, facts: facts).visible.count == projects.count)
 check("Swift (any case)", ListFilter(language: "SWIFT").evaluate(projects, facts: facts).visible.map(\.name) == ["a", "b", "c"])
 check("UI only", ListFilter(uiOnly: true).evaluate(projects, facts: facts).visible.map(\.name) == ["b", "d", "nolang"])

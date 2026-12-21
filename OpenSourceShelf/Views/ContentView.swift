@@ -401,6 +401,10 @@ struct ContentView: View {
                 NotificationCenter.default.post(name: .toggleSidebarColumn, object: nil)
             }
             .position(ShelfLayout.sidebarToggleCenter)
+            HeaderChromeButton(systemImage: "magnifyingglass", help: "Search (⌘K)") {
+                NotificationCenter.default.post(name: .openCommandPalette, object: nil)
+            }
+            .position(ShelfLayout.searchButtonCenter)
             HeaderChromeButton(systemImage: "sidebar.right", help: "Toggle Inspector (⌘I)") {
                 NotificationCenter.default.post(name: .toggleInspectorColumn, object: nil)
             }
@@ -509,11 +513,13 @@ struct ContentView: View {
         // the inspector would show a repo the list does not (review 18 Dec).
         let defaults = UserDefaults.standard
         let filter = ListFilter(language: defaults.string(forKey: ListFilter.languageKey) ?? "",
-                                uiOnly: defaults.bool(forKey: ListFilter.uiOnlyKey))
+                                uiOnly: defaults.bool(forKey: ListFilter.uiOnlyKey),
+                                license: defaults.string(forKey: ListFilter.licenseKey) ?? "")
         if filter.isActive, let project = allProjects.first(where: { $0.id == id }),
            !filter.keeps(project, facts: ProjectFitsRunner.facts()) {
             defaults.set("", forKey: ListFilter.languageKey)
             defaults.set(false, forKey: ListFilter.uiOnlyKey)
+            defaults.set("", forKey: ListFilter.licenseKey)
         }
         listSelection = .project(id)
         // Next tick: if the list was showing its empty state (a search with no
@@ -574,23 +580,32 @@ struct ContentView: View {
         HStack(spacing: 0) {
             catalogPrimaryColumn
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(ShelfTheme.paper)
+                .background(ShelfTheme.table)
 
             if showsTrailingColumn {
-                ResizeDivider(
-                    width: inspectorWidthBinding,
-                    isDragging: $isResizingInspector,
-                    minWidth: ShelfLayout.inspectorWidth.min,
-                    maxWidth: ShelfLayout.inspectorWidth.max
-                )
-                .frame(width: 8)
-                .frame(maxHeight: .infinity)
-
+                // The sidebar's shade (Kika, 21 Dec: "same color as the side
+                // bar, more soft").
                 trailingPanel
                     .frame(maxHeight: .infinity)
                     .frame(width: CGFloat(inspectorWidth))
-                    .background(ShelfTheme.paper)
+                    .background(ShelfTheme.side)
                     .clipped()
+                    // The grab room straddles the edge and takes no width: its
+                    // line falls on the list's last point, where the table's
+                    // own edge line is, so the text is 20 from the line on the
+                    // left as on the right (Kika, 21 Dec: the left read 28,
+                    // with 8 of strip in between).
+                    .overlay(alignment: .leading) {
+                        ResizeDivider(
+                            width: inspectorWidthBinding,
+                            isDragging: $isResizingInspector,
+                            minWidth: ShelfLayout.inspectorWidth.min,
+                            maxWidth: ShelfLayout.inspectorWidth.max
+                        )
+                        .frame(width: ResizeDivider.width)
+                        .frame(maxHeight: .infinity)
+                        .offset(x: -ResizeDivider.lineX - 1)  // grid: ok, the line onto the list's last point
+                    }
             }
         }
         .animation(isResizingInspector ? nil : .easeInOut(duration: 0.2), value: showsTrailingColumn)
@@ -740,8 +755,9 @@ struct ContentView: View {
         }
         var changed = false
         for project in projects {
-            // Empty / raw-language categories are always re-scored; classifier-
-            // produced ones only on a version bump; user-typed labels never.
+            // Raw-language categories are always re-scored; empty and
+            // classifier-produced ones only on a version bump; user-typed
+            // labels never.
             guard CategoryClassifier.shouldReclassify(project.category, force: force) else { continue }
             let newCategory = CategoryClassifier.reclassify(
                 tags: project.tags,

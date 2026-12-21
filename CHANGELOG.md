@@ -9,6 +9,27 @@ All notable changes to **reshelf** are documented here. This project follows
 - **GitHub login inside the app** — connect your GitHub account (read-only) to
   improve recommendations. See [v2.0-roadmap.md](v2.0-roadmap.md).
 
+## [1.20.0] — 2026-12-21
+
+### Changed
+- **The repo list is a table.** One line a repo, with columns for the name, shelf, category, language, stars, license, when GitHub last saw a change, and whether it is cloned; rows are shaded in turn. The description shows when you hold the pointer on a name, and tags stay in the details panel. Picking rows works as in Finder: ⌘-click, ⇧-click, and ⇧ with Up or Down.
+- **Change a repo's category in the list:** click the category of the repo you picked and choose another from the list, or None. With several repos picked it changes them all, after a backup.
+- **Sort and filter from the column titles.** Click Name, Stars or Updated to sort by it, and again for the other way; a small arrow shows which. Right-click any title for its sort and Recently Added (Best Fit in a fits list); right-click Language to show one language or UI Only (with Language hidden, right-click Name). A filter that is on shows in the list's title row with an x. The Sort and Language buttons are gone.
+- **Search sits beside the sidebar button**, in the same place whatever list you are in (⌘K as before).
+- **New shelf icons:** Top Shelf a star (sage), The Collector a cabinet, Yard Sale a wave goodbye (coral).
+- **Calmer colors:** the list's title row and foot have the table's color, and the details panel has the sidebar's softer shade.
+- **Straight rows:** the table's shaded rows and the picked row run edge to edge, without rounded ends. In light mode the shaded rows are a touch stronger, so they show on a bright screen.
+- **Details panel:** the repo's name opens it on GitHub; the text sits 20 pt from the column line on both sides (the left was 28); the header icon is 24 pt beside the 15 pt name; the use-case marks sit on the middle of their first line.
+- **Settings:** Layout shows one list at a time (Sidebar, List or Inspector), so each fits without scrolling; the Library tab has the Git logo, as All Repos in the sidebar; the clone folder reads `~/reshelf/repos`.
+- **Smoother scrolling** through a long list (about half the work per scroll).
+- **Click the list you are in again** (All Repos, a shelf, a folder, a tag) to go back to the top of it.
+
+### Added
+- **Refresh one repo:** right-click a repo → Refresh Info reads its stars, license, language, last update and description from GitHub again (Refresh Info for 3 Repos with several picked). With several repos a backup is saved first. Before, only a whole shelf could be refreshed.
+- **Reshelfed counts ideas too:** the agent skill records a repo whose idea shaped your project (a pattern, a layout, an approach), not only copied code, from any license, with "idea:" in the thank-you line. Agents record it before they say the work is done, also when they open a clone without the skill.
+- **Filter by license:** right-click the License title (the Name title when License is hidden) for each license in the list with how many repos have it, like the Language filter.
+- **Choose the list's columns:** Settings → Layout → List shows or hides each column and drags them into your order, like the sidebar and the details panel (Name always shows; macOS 14.4 or later).
+
 ## [1.19.0] — 2026-12-21
 
 ### Added

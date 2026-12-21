@@ -23,6 +23,8 @@ struct InspectView: View {
     /// The repo the Edit sheet was opened for: it edits that repo even if
     /// another one is picked meanwhile (the panel is no longer rebuilt).
     @State private var editingProject: ToolProject?
+    /// The pointer on the repo's name in the header (it opens GitHub).
+    @State private var isOverName = false
     @ObservedObject private var cloneEdits = CloneEditsStore.shared
     /// The repo the Remove question asks about, fixed when it opens.
     @State private var deleteRequest: DeleteRequest?
@@ -72,6 +74,14 @@ struct InspectView: View {
         findings[id].githubMetadata = metadata
     }
 
+    static let headerIconSize: CGFloat = 24
+
+    private var githubPage: URL? { WebLink.url(project.githubURL) }
+
+    private func openOnGitHub() {
+        if let githubPage { NSWorkspace.shared.open(githubPage) }
+    }
+
     /// The top of the scroll area: a newly picked repo opens there.
     private static let topAnchor = "inspectorTop"
     /// From a section heading to its first line, the same in every section
@@ -86,19 +96,36 @@ struct InspectView: View {
     var body: some View {
         VStack(spacing: 0) {
             AlignedSplitColumnHeader(trailingInset: ShelfLayout.inspectorToggleRoom - 4, sideInset: 20) {
-                HStack(spacing: 10) {
-                    ProjectIcon(project: project, size: 28)
+                // The icon one size step over the name's line (Kika, 21 Dec:
+                // 28 read big beside a 15 pt name), 8 apart: the spacing scale.
+                HStack(spacing: 8) {
+                    ProjectIcon(project: project, size: Self.headerIconSize)
 
-                    Text(project.name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(ShelfTheme.text)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .layoutPriority(1)
+                    // The name opens the repo on GitHub (Kika, 21 Dec); the
+                    // pointer on it turns it the link color, nothing moves.
+                    Button(action: openOnGitHub) {
+                        Text(project.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(isOverName && githubPage != nil ? ShelfTheme.link : ShelfTheme.text)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(githubPage == nil)
+                    .onHover { inside in
+                        withAnimation(.easeOut(duration: inside ? 0.12 : 0.22)) { isOverName = inside }
+                    }
+                    .help(githubPage == nil ? project.name : "Open \(project.name) on GitHub")
+                    .titlebarClickable(action: openOnGitHub)
+                    .layoutPriority(1)
 
                     // The shelf as its sidebar icon, no pill and no words
                     // (Kika, 29 Nov: "use icon no text ... less noise").
-                    ShelfMark(status: project.status)
+                    // None for The Collector, the default, as in the list's
+                    // Shelf column (Kika, 21 Dec: "cleaner").
+                    if project.status != .collector {
+                        ShelfMark(status: project.status)
+                    }
 
                     Spacer(minLength: 0)
                 }
@@ -205,7 +232,7 @@ struct InspectView: View {
                             }
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
-                            .help("Code from it went into these projects of yours, with a thank-you line in their ACKNOWLEDGEMENTS.md.")
+                            .help("Its code or its idea went into these projects of yours, with a thank-you line in their ACKNOWLEDGEMENTS.md.")
                         }
                         .padding(.top, 2)
                     }
@@ -274,7 +301,7 @@ struct InspectView: View {
                  ? "Remove Local Clone Only moves the cloned folder to the Trash and keeps the entry. Remove from Catalog takes the entry out (a backup is written first, so Restore from Backup can bring it back) and leaves the cloned folder on disk."
                  : "“\(request.name)” will be removed from your catalog. A backup is written first, so Restore from Backup can bring it back.")
         }
-        .background(ShelfTheme.paper)
+        .background(ShelfTheme.side)
         .sheet(item: $editingProject) { target in
             EditProjectSheet(project: target, isPresented: Binding(
                 get: { editingProject != nil },
@@ -758,18 +785,22 @@ struct InspectView: View {
 
     // MARK: - Helpers
 
+    /// The mark is centered on the first line of the text (Kika, 21 Dec: it
+    /// sat low beside it), whatever the number of lines.
     private func useCaseRow(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             ZStack {
                 Circle()
                     .fill(ShelfTheme.ink.opacity(0.06))
-                    .frame(width: 18, height: 18)
+                    .frame(width: 16, height: 16)
                 // Ink, not a second blue: the link color is for links (color check).
                 Image(systemName: "arrow.triangle.branch")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 7.5, weight: .bold))
                     .foregroundStyle(ShelfTheme.muted)
             }
-            .padding(.top, 1)
+            // Its middle on the middle of a 12 pt line's capitals (4.3 over
+            // the baseline).
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4.3 }
 
             Text(text)
                 .font(.system(size: 12))
@@ -927,7 +958,7 @@ struct EmptyInspectorView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(ShelfTheme.paper)
+        .background(ShelfTheme.side)
     }
 }
 

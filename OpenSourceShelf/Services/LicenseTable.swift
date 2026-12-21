@@ -81,7 +81,31 @@ struct LicenseInfo {
     /// " or " between two licenses, not before "later" or "any later".
     private static let choiceSplit = try! Regex(#"\s+or\s+(?!later\b|any\b)"#)
 
+    /// Remembered per text (21 Dec): the table asks three or four times for
+    /// every row it draws, and a shelf has a few dozen license texts.
     static func lookup(_ raw: String) -> LicenseInfo? {
+        lookupCache.value(for: raw) { uncachedLookup(raw) }
+    }
+
+    private static let lookupCache = LookupCache()
+
+    private final class LookupCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [String: LicenseInfo?] = [:]
+
+        func value(for key: String, make: () -> LicenseInfo?) -> LicenseInfo? {
+            lock.lock()
+            if let hit = values[key] { lock.unlock(); return hit }
+            lock.unlock()
+            let made = make()
+            lock.lock()
+            values[key] = made
+            lock.unlock()
+            return made
+        }
+    }
+
+    private static func uncachedLookup(_ raw: String) -> LicenseInfo? {
         let k = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if isMissing(raw) { return missing }
         if k == "noassertion" || k == "other" { return unclear }
