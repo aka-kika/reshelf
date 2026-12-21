@@ -34,12 +34,24 @@ final class ProjectFitsRunner: ObservableObject {
     static var factsSource: @MainActor () -> [String: RepoFacts] = { [:] }
     private static var factsCache: [String: RepoFacts]?
 
-    /// The facts, read once and again at every run (the list's filters use
-    /// them on every redraw).
+    /// The facts, read once, again at every run, and again after the store
+    /// was written (`metadataChanged`); the list's filters use them on every
+    /// redraw. A clone change no longer reloads them (review 21 Dec: every
+    /// bus bump read the whole store on the main thread).
     static func facts(reload: Bool = false) -> [String: RepoFacts] {
-        if reload || factsCache == nil { factsCache = factsSource() }
+        if reload || factsCache == nil || loadedMetadataRevision != metadataRevision {
+            factsCache = factsSource()
+            loadedMetadataRevision = metadataRevision
+        }
         return factsCache ?? [:]
     }
+
+    /// Bumped each time GitHub info is written to the metadata store (capture,
+    /// import, Refresh Info, Pull): a count or list kept from the facts keys on it.
+    private(set) static var metadataRevision = 0
+    private static var loadedMetadataRevision = -1
+
+    static func metadataChanged() { metadataRevision &+= 1 }
 
     /// The most fits a run keeps (Settings > Fits).
     static var limit: Int {
@@ -210,6 +222,10 @@ final class ProjectFitsRunner: ObservableObject {
             } catch is CancellationError {
                 // Stopped: the saved list stays as it was.
             } catch {
+                // A GitHub read cut off by Stop comes back as a network error
+                // ("Couldn't reach GitHub: cancelled"): still a stop, no banner
+                // (review 21 Dec).
+                guard !Task.isCancelled else { return }
                 self.failure[repoID] = error.localizedDescription
             }
         }

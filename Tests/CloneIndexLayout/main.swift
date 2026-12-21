@@ -182,6 +182,23 @@ await check("9ca4: the default-folder stamp marks layout clones only") {
                "stamped clone not adopted")
 }
 
+await check("review 21 Dec: one scan stamps and lists the default folder's layout clones") {
+    let onePass = base.appendingPathComponent("one-pass-root")
+    let old = onePass.appendingPathComponent("Utility/onepass")
+    try fm.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try git(["clone", "-q", upstream.path, old.path], in: base)
+    try git(["remote", "set-url", "origin", "https://github.com/kika/onepass.git"], in: old)
+    let mine = onePass.appendingPathComponent("work/my-own")
+    try fm.createDirectory(at: mine.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try git(["clone", "-q", upstream.path, mine.path], in: base)
+    try git(["remote", "set-url", "origin", "https://github.com/kika/elsewhere.git"], in: mine)
+    let index = CatalogCloneService.scanCloneIndex(root: onePass, stampingUnmarked: true)
+    try expect(same(index["kika/onepass"], old), "layout clone not listed in the same scan")
+    try expect(CatalogCloneService.hasCloneMarker(old), "layout clone not marked")
+    try expect(index["kika/elsewhere"] == nil && !CatalogCloneService.hasCloneMarker(mine),
+               "a folder named otherwise was listed or marked")
+}
+
 await check("90ef: a file where the clone would go is not deleted") {
     let blocked = try project("https://github.com/kika/plainfile", category: "Utility")
     let first = root.appendingPathComponent("Utility/plainfile")

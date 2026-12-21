@@ -438,8 +438,9 @@ struct ContentView: View {
         // Safety net: if the catalog comes up empty but a backup with data exists,
         // restore it instead of seeding defaults over a real (momentarily missing)
         // catalog. Only seed when there's genuinely nothing to restore.
-        let restored = CatalogBackupService.restoreIfCatalogEmpty(context: modelContext)
-        if !restored, !CatalogBackupService.emptiedByUser {
+        let restore = CatalogBackupService.restoreIfCatalogEmpty(context: modelContext)
+        let restored = restore == .restored
+        if restore == .notNeeded, !CatalogBackupService.emptiedByUser {
             SeedData.seedIfNeeded(context: modelContext)
         }
         // Once: what the move from the old ~/OpenSourceShelf folder left there.

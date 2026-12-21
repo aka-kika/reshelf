@@ -133,8 +133,10 @@ enum CatalogImportService {
         }
 
         // Folders first, so the projects inserted below can be remapped onto
-        // local folders that are guaranteed to exist.
-        let folderMap = resolveFolders(plan.folders, in: context)
+        // local folders that are guaranteed to exist. Inserted, not saved: the
+        // one save below commits them with the projects, and a failed save
+        // takes both back (review 21 Dec: folders stayed behind, empty).
+        let (folderMap, newFolders) = resolveFolders(plan.folders, in: context)
 
         // A row keeps the file's id unless a repo here (or an earlier row in
         // this batch) already has it: after a repo's GitHub URL was edited, an
@@ -159,7 +161,7 @@ enum CatalogImportService {
                 }
             }
         }
-        if !plan.additions.isEmpty || (updatingExisting && !plan.matches.isEmpty),
+        if !plan.additions.isEmpty || (updatingExisting && !plan.matches.isEmpty) || newFolders,
            !CatalogSave.save(context, "the import") {
             // Back to what is on disk, so the list doesn't show rows that
             // are gone after a relaunch, and the sheet says nothing was added.
@@ -274,17 +276,19 @@ enum CatalogImportService {
     /// on id instead would duplicate every folder on the second machine, which is
     /// both worse and harder to undo than a merge.
     @MainActor
-    private static func resolveFolders(_ rows: [CatalogFolderDTO], in context: ModelContext) -> [String: UUID] {
-        guard !rows.isEmpty else { return [:] }
+    private static func resolveFolders(_ rows: [CatalogFolderDTO],
+                                       in context: ModelContext) -> (map: [String: UUID], inserted: Bool) {
+        guard !rows.isEmpty else { return ([:], false) }
         var map: [String: UUID] = [:]
+        var inserted = false
         for row in rows {
-            // `create` already returns the existing folder on a name collision,
-            // so this is both the match and the create path.
-            if let folder = CatalogFolderService.create(name: row.name, in: context) {
+            // The existing folder on a name collision, else a new one, unsaved.
+            if let (folder, isNew) = CatalogFolderService.findOrInsert(name: row.name, in: context) {
                 map[row.id] = folder.id
+                inserted = inserted || isNew
             }
         }
-        return map
+        return (map, inserted)
     }
 
     // MARK: - Helpers

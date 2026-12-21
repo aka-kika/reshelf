@@ -81,13 +81,6 @@
 			path = "OpenSourceShelf/Models/Intelligence/CloneStateRecord.swift";
 			sourceTree = SOURCE_ROOT;
 		};
-		5F59F9A622EF5A00C6DC42B2 /* IngestionJobRecord.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			name = "IngestionJobRecord.swift";
-			path = "OpenSourceShelf/Models/Intelligence/IngestionJobRecord.swift";
-			sourceTree = SOURCE_ROOT;
-		};
 		4CB083F8AA79491C629CA857 /* RepositoryMetadataRecord.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -527,6 +520,34 @@
 			path = "OpenSourceShelf/Services/RecentSearches.swift";
 			sourceTree = SOURCE_ROOT;
 		};
+		MEMO1F001234567890ABCDE01 /* CatalogMemo.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "CatalogMemo.swift";
+			path = "OpenSourceShelf/Services/CatalogMemo.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		TAGN1F001234567890ABCDE01 /* TagNarrowing.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "TagNarrowing.swift";
+			path = "OpenSourceShelf/Services/TagNarrowing.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		TSRC1F001234567890ABCDE01 /* TagSearchIndex.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "TagSearchIndex.swift";
+			path = "OpenSourceShelf/Services/TagSearchIndex.swift";
+			sourceTree = SOURCE_ROOT;
+		};
+		UPCH1F001234567890ABCDE01 /* UpstreamChanges.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = "UpstreamChanges.swift";
+			path = "OpenSourceShelf/Services/UpstreamChanges.swift";
+			sourceTree = SOURCE_ROOT;
+		};
 		THEM1F001234567890ABCDE01 /* ShelfTheme.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -659,7 +680,6 @@
 				CLO1REF01234567890ABCDEF01 /* CaptureLeftovers.swift */,
 				CLS1REF01234567890ABCDEF01 /* CatalogListSelection.swift */,
 				01DD0CEBD5343C0C44787E9D /* CloneStateRecord.swift */,
-				5F59F9A622EF5A00C6DC42B2 /* IngestionJobRecord.swift */,
 				4CB083F8AA79491C629CA857 /* RepositoryMetadataRecord.swift */,
 				64D2374F43F4F300343BE1E7 /* RepositoryRecord.swift */,
 				8E8C0D2D278A4F10E4F2006F /* IntelligenceDatabase.swift */,
@@ -701,6 +721,10 @@
 				GHTX1F001234567890ABCDE01 /* GitHubText.swift */,
 				SPRT1F001234567890ABCDE01 /* SidebarPart.swift */,
 				RSRC1F001234567890ABCDE01 /* RecentSearches.swift */,
+				MEMO1F001234567890ABCDE01 /* CatalogMemo.swift */,
+				TAGN1F001234567890ABCDE01 /* TagNarrowing.swift */,
+				TSRC1F001234567890ABCDE01 /* TagSearchIndex.swift */,
+				UPCH1F001234567890ABCDE01 /* UpstreamChanges.swift */,
 				THEM1F001234567890ABCDE01 /* ShelfTheme.swift */,
 				ASST1F001234567890ABCDE01 /* Assets.xcassets */,
 				AIP7REF01234567890ABCDEF07 /* AppleIntelligenceService.swift */,
@@ -851,10 +875,6 @@
 		030C225C1E14B46FCEFB22DE /* in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = 01DD0CEBD5343C0C44787E9D;
-		};
-		DE53E47A3460823564E6B178 /* in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = 5F59F9A622EF5A00C6DC42B2;
 		};
 		22A771DBB640E62424217243 /* in Sources */ = {
 			isa = PBXBuildFile;
@@ -1044,6 +1064,22 @@
 			isa = PBXBuildFile;
 			fileRef = RSRC1F001234567890ABCDE01;
 		};
+		MEMO1B001234567890ABCDE01 /* CatalogMemo.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = MEMO1F001234567890ABCDE01;
+		};
+		TAGN1B001234567890ABCDE01 /* TagNarrowing.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = TAGN1F001234567890ABCDE01;
+		};
+		TSRC1B001234567890ABCDE01 /* TagSearchIndex.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = TSRC1F001234567890ABCDE01;
+		};
+		UPCH1B001234567890ABCDE01 /* UpstreamChanges.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = UPCH1F001234567890ABCDE01;
+		};
 		THEM1B001234567890ABCDE01 /* ShelfTheme.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = THEM1F001234567890ABCDE01;
@@ -1191,7 +1227,6 @@
 				D30704CE6F993A6E147922F1,
 				9A351B1C2BFE2065F9BF1608,
 				030C225C1E14B46FCEFB22DE,
-				DE53E47A3460823564E6B178,
 				22A771DBB640E62424217243,
 				5CD0EF1F7E8F08533D1381DA,
 				D8C9EE93B8029986AD6BFE12,
@@ -1228,6 +1263,10 @@
 				GHTX1B001234567890ABCDE01 /* GitHubText.swift in Sources */,
 				SPRT1B001234567890ABCDE01 /* SidebarPart.swift in Sources */,
 				RSRC1B001234567890ABCDE01 /* RecentSearches.swift in Sources */,
+				MEMO1B001234567890ABCDE01 /* CatalogMemo.swift in Sources */,
+				TAGN1B001234567890ABCDE01 /* TagNarrowing.swift in Sources */,
+				TSRC1B001234567890ABCDE01 /* TagSearchIndex.swift in Sources */,
+				UPCH1B001234567890ABCDE01 /* UpstreamChanges.swift in Sources */,
 				THEM1B001234567890ABCDE01 /* ShelfTheme.swift in Sources */,
 				DUPM1B001234567890ABCDE01 /* DuplicateMerge.swift in Sources */,
 				CSAV1B001234567890ABCDE01 /* CatalogSave.swift in Sources */,

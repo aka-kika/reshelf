@@ -14,6 +14,59 @@ private struct SidebarFilterCounts {
     }
 }
 
+/// Every number the sidebar shows, from one pass over the shelf: the list
+/// counts, each folder's size and whether it holds a clone (its Pull Repos),
+/// and the repos by link for the fits counts.
+private struct SidebarTotals {
+    let counts: SidebarFilterCounts
+    let folderCounts: [UUID: Int]
+    let foldersWithClones: Set<UUID>
+    let fitsByKey: [String: ToolProject]
+
+    init(projects: [ToolProject], withFits: Bool) {
+        counts = SidebarFilterCounts(projects: projects)
+        var sizes: [UUID: Int] = [:]
+        var cloned = Set<UUID>()
+        for project in projects {
+            guard let folderID = project.folderID else { continue }
+            sizes[folderID, default: 0] += 1
+            if !cloned.contains(folderID), CatalogCloneService.isCloned(project) {
+                cloned.insert(folderID)
+            }
+        }
+        folderCounts = sizes
+        foldersWithClones = cloned
+        fitsByKey = withFits ? FitsListModel.byKey(projects) : [:]
+    }
+}
+
+/// What the My Repos counts come from: the shelf, the saved fits, the Fits
+/// filter and the GitHub facts (review 21 Dec: worked out on every click).
+private struct SidebarFitCountsKey: Equatable {
+    let stamp: CatalogStamp
+    let fits: Int
+    let repos: Int
+    let filter: FitSettings
+    let facts: Int
+}
+
+private struct SidebarTotalsKey: Equatable {
+    let stamp: CatalogStamp
+    let withFits: Bool
+}
+
+private typealias SidebarTagRows = [(key: String, name: String, count: Int)]
+
+private struct SidebarTagsKey: Equatable {
+    let stamp: CatalogStamp
+    let mode: SidebarTagRanking.Mode
+}
+
+private struct SidebarPickedTagKey: Equatable {
+    let stamp: CatalogStamp
+    let key: String
+}
+
 /// Shields the sidebar from ContentView re-renders it doesn't care about (every
 /// list click re-renders ContentView). Without it SwiftUI re-ran SidebarView's
 /// body on each click — a full recount of every category and tag over the whole
@@ -88,26 +141,48 @@ struct SidebarView: View {
     /// Tags listed before "Show more": the long list read as clutter.
     static let tagsShownFolded = 8
 
-    /// Computed (not cached) so counts refresh on any catalog change — including a
-    /// project moving between shelves, which changes status but not the count.
-    private var filterCounts: SidebarFilterCounts {
-        SidebarFilterCounts(projects: allProjects)
+    /// The numbers and tag rows as last worked out. Picking a row changes none
+    /// of them, so it only reads them (speed fix, 20 Dec: each click recounted
+    /// 9,948 tags and every folder). A shelf move is a save, which `stamp`
+    /// sees, so the counts still follow it.
+    @State private var totalsMemo = CatalogMemo<SidebarTotalsKey, SidebarTotals>()
+    @State private var tagsMemo = CatalogMemo<SidebarTagsKey, SidebarTagRows>()
+    @State private var pickedTagMemo = CatalogMemo<SidebarPickedTagKey, SidebarTagRows.Element?>()
+    @State private var fitCountsMemo = CatalogMemo<SidebarFitCountsKey, [UUID: Int]>()
+
+    private var stamp: CatalogStamp {
+        CatalogStamp(saves: CatalogSave.revision, rows: allProjects.count,
+                     refresh: appRefreshStore.catalogRevision)
     }
 
     var body: some View {
-        // Build the counts once per render (the struct rebuilds on each access).
-        let counts = filterCounts
+        // Worked out once per change of the shelf, not once per click.
+        let stamp = self.stamp
+        let projects = allProjects
+        let withFits = !myRepos.isEmpty
+        // The fits counts need the repos by link only when she has repos.
+        let totals = totalsMemo.value(for: SidebarTotalsKey(stamp: stamp, withFits: withFits)) { SidebarTotals(projects: projects, withFits: withFits) }
+        let counts = totals.counts
         let categories = SidebarItem.sidebarCategoryItems.filter {
             counts.count(for: $0) > 0 || selection == .builtin($0)
         }
-        var tags = SidebarTagRanking.tags(in: allProjects, mode: tagsMode)
+        var tags = tagsMemo.value(for: SidebarTagsKey(stamp: stamp, mode: tagsMode)) {
+            SidebarTagRanking.tags(in: projects, mode: tagsMode)
+        }
         // A tag picked from the inspector may sit outside the top list; keep its
         // row visible so the selection has somewhere to show.
         if let key = selection?.tagName, !tags.contains(where: { $0.key == key }),
-           let picked = SidebarTagRanking.tag(forKey: key, in: allProjects) {
+           let picked = pickedTagMemo.value(for: SidebarPickedTagKey(stamp: stamp, key: key), compute: {
+               SidebarTagRanking.tag(forKey: key, in: projects)
+           }) {
             tags.append(picked)
         }
-        let fitsByKey = myRepos.isEmpty ? [:] : FitsListModel.byKey(allProjects)
+        let fitsByKey = totals.fitsByKey
+        let fitCounts = fitCountsMemo.value(for: SidebarFitCountsKey(
+            stamp: stamp, fits: repoFits.count, repos: myRepos.count,
+            filter: mainFitSettings, facts: ProjectFitsRunner.metadataRevision)) {
+            Dictionary(myRepos.map { ($0.id, visibleFitCount(of: $0, byKey: fitsByKey)) }, uniquingKeysWith: { first, _ in first })
+        }
         // The foot menu offers only parts that are shown in Settings > Layout
         // and have rows (review C9): picking an empty one showed Library alone.
         let menuParts = sidebarLayout.visibleOrder.filter { name in
@@ -128,7 +203,7 @@ struct SidebarView: View {
 
             List(selection: $selection) {
                 ForEach(SidebarPart.sections(sidebarLayout.visibleOrder, showing: menuParts.contains(shownPart) ? shownPart : SidebarPart.all), id: \.self) { name in
-                    sidebarSection(name, counts: counts, categories: categories, tags: tags, fitsByKey: fitsByKey)
+                    sidebarSection(name, counts: counts, totals: totals, categories: categories, tags: tags, fitCounts: fitCounts)
                 }
             }
             .listStyle(.sidebar)
@@ -262,9 +337,9 @@ struct SidebarView: View {
     /// One sidebar section by its name; the order and the hidden ones come
     /// from Settings > Layout (`SidebarLayout`).
     @ViewBuilder
-    private func sidebarSection(_ name: String, counts: SidebarFilterCounts,
+    private func sidebarSection(_ name: String, counts: SidebarFilterCounts, totals: SidebarTotals,
                                 categories: [SidebarItem], tags: [(key: String, name: String, count: Int)],
-                                fitsByKey: [String: ToolProject]) -> some View {
+                                fitCounts: [UUID: Int]) -> some View {
         switch name {
         case "Library":
         Section(SidebarSection.library.rawValue) {
@@ -285,7 +360,7 @@ struct SidebarView: View {
             ForEach(visibleMyRepos) { repo in
                 MyRepoSidebarRow(
                     repo: repo,
-                    count: visibleFitCount(of: repo, byKey: fitsByKey),
+                    count: fitCounts[repo.id] ?? 0,
                     isRunning: fitsRunner.isRunning(repo.id)
                 )
                 .contextMenu { myRepoMenu(repo) }
@@ -329,13 +404,13 @@ struct SidebarView: View {
                 ForEach(folders) { folder in
                     FolderSidebarRow(
                         folder: folder,
-                        count: memberCount(of: folder)
+                        count: totals.folderCounts[folder.id] ?? 0
                     )
                     .contextMenu {
                         Button("Pull Repos") {
                             NotificationCenter.default.post(name: .pullFolderClones, object: folder.id)
                         }
-                        .disabled(!hasClones(in: folder))
+                        .disabled(!totals.foldersWithClones.contains(folder.id))
                         Divider()
                         Button("Rename") { renameTarget = folder }
                         Button("Delete Folder") { deleteTarget = folder }
@@ -465,18 +540,6 @@ struct SidebarView: View {
         }
     }
 
-    /// Counted from the already-loaded `@Query` rather than a fetch, so a row
-    /// updates the moment a project's folder changes.
-    private func memberCount(of folder: CatalogFolder) -> Int {
-        allProjects.filter { $0.folderID == folder.id }.count
-    }
-
-    /// Only offer Pull when there's a clone to pull (the clone lookup is a
-    /// cached index, so this stays cheap per row).
-    private func hasClones(in folder: CatalogFolder) -> Bool {
-        allProjects.contains { $0.folderID == folder.id && CatalogCloneService.isCloned($0) }
-    }
-
     /// `.alert(isPresented:)` wants a Bool; the state that matters is which
     /// folder. Dismissing clears the target.
     private func presenting<T>(_ target: Binding<T?>) -> Binding<Bool> {
@@ -495,7 +558,9 @@ private struct TagSidebarRow: View {
 
     var body: some View {
         HStack {
-            Image(systemName: "tag")
+            // "#", not a tag shape: a column of tag shapes read busy (Kika's
+            // pick B, 21 Dec); it matches the list title "#swift".
+            Image(systemName: "number")
                 .font(.system(size: ShelfLayout.rowIconSize, weight: .light))
                 .frame(width: 20)
                 .foregroundStyle(.secondary)
@@ -730,9 +795,10 @@ extension SidebarItem {
     /// One quiet tint for the shelves people steer by; the rest stay grey.
     /// The list rows reuse it for their shelf icons.
     var sidebarTint: Color? {
+        // Cloned has no tint since 20 Dec: its shape says it, and the
+        // window keeps to the blue, the sage and the coral (Kika's pick, 60/30/10 pass).
         switch self {
         case .topShelf: ShelfTheme.topShelf
-        case .cloned: Color(red: 0.45, green: 0.66, blue: 0.86)
         case .yardSale: Color(red: 0.86, green: 0.58, blue: 0.50)
         default: nil
         }

@@ -46,7 +46,11 @@ enum ProjectFitsService {
     /// Adds repos not in the sidebar yet (by `owner/name`, ignoring case).
     /// Returns the ones added, in the order given.
     @discardableResult
+    /// `languages`: her repos' main language by lowercased full name, set
+    /// before the save so a backup and a relaunch keep it (review 21 Dec).
+    /// Empty when the save failed (nothing was added).
     static func add(_ items: [(fullName: String, githubURL: String, summary: String)],
+                    languages: [String: String] = [:],
                     in context: ModelContext) -> [MyRepo] {
         var existing = Set(repos(in: context).map { $0.fullName.lowercased() })
         var next = (repos(in: context).map(\.sortIndex).max() ?? -1) + 1
@@ -54,12 +58,13 @@ enum ProjectFitsService {
         for item in items where !existing.contains(item.fullName.lowercased()) {
             let repo = MyRepo(fullName: item.fullName, githubURL: item.githubURL,
                               summary: item.summary, sortIndex: next)
+            repo.language = languages[item.fullName.lowercased()] ?? ""
             context.insert(repo)
             added.append(repo)
             existing.insert(item.fullName.lowercased())
             next += 1
         }
-        if !added.isEmpty { save(context) }
+        if !added.isEmpty, !save(context) { return [] }
         return added
     }
 
@@ -70,15 +75,16 @@ enum ProjectFitsService {
         guard CatalogBackupService.writeSnapshot(from: context,
                                                  reason: "Before removing \(repo.displayName) from My Repos")
         else { return false }
-        remove(repo, in: context)
-        return true
+        return remove(repo, in: context)
     }
 
     /// Removes the repo and its fits. The shelf repos stay as they are.
-    static func remove(_ repo: MyRepo, in context: ModelContext) {
+    /// `false` when the save failed: the repo stays, as on disk.
+    @discardableResult
+    static func remove(_ repo: MyRepo, in context: ModelContext) -> Bool {
         for fit in fits(for: repo.id, in: context) { context.delete(fit) }
         context.delete(repo)
-        save(context)
+        return save(context)
     }
 
     /// Saves one finished run: merges with the saved list (hidden ones stay
@@ -255,12 +261,21 @@ enum ProjectFitsService {
             next += 1
             added += 1
         }
-        if added > 0 { save(context) }
+        // Not saved: nothing was put back, so Restore must not say it was
+        // (light review, 21 Dec).
+        if added > 0, !save(context) { return (0, 0) }
         return (added, fitsAdded)
     }
 
-    private static func save(_ context: ModelContext) {
-        CatalogSave.save(context, "your repos and their fits")
+    /// A failed save (CatalogSave has said so) puts the repos and fits back as
+    /// they are on disk, and the backup copy keeps the saved state (review 21 Dec).
+    @discardableResult
+    private static func save(_ context: ModelContext) -> Bool {
+        guard CatalogSave.save(context, "your repos and their fits") else {
+            context.rollback()
+            return false
+        }
         refreshSnapshot(in: context)
+        return true
     }
 }

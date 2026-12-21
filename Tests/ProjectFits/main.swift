@@ -438,6 +438,31 @@ func run() throws {
     check("repo and fits gone", ProjectFitsService.repos(in: ctx).isEmpty
           && ((try? ctx.fetch(FetchDescriptor<RepoFit>())) ?? []).isEmpty)
     check("shelf repo untouched", ((try? ctx.fetch(FetchDescriptor<ToolProject>())) ?? []).count == 1)
+
+    // Review 21 Dec: the language goes in with the repo, and a failed save
+    // adds or removes nothing.
+    let ctxL = try makeContext()
+    let lango = ProjectFitsService.add([("kika/Lango", "https://github.com/kika/Lango", "")],
+                                       languages: ["kika/lango": "Swift"], in: ctxL)
+    check("her repo's language is set before the save", lango.first?.language == "Swift")
+    CatalogSave.failureForTesting = NSError(domain: "test", code: 1)
+    check("a failed save adds no repo",
+          ProjectFitsService.add([("kika/Gone", "https://github.com/kika/Gone", "")], in: ctxL).isEmpty
+          && !ProjectFitsService.repos(in: ctxL).contains { $0.fullName == "kika/Gone" })
+    check("a failed save keeps a removed repo",
+          !ProjectFitsService.remove(lango[0], in: ctxL)
+          && ProjectFitsService.repos(in: ctxL).contains { $0.fullName == "kika/Lango" })
+    CatalogSave.failureForTesting = nil
+    // Light review, 21 Dec: a My Repos restore that cannot be saved counts nothing.
+    let savedRepos = ProjectFitsService.snapshot(in: ctxL)
+    let ctxR = try makeContext()
+    CatalogSave.failureForTesting = NSError(domain: "test", code: 1)
+    let failedBack = ProjectFitsService.mergeCounting(savedRepos, in: ctxR)
+    CatalogSave.failureForTesting = nil
+    check("a failed My Repos restore says nothing was put back",
+          failedBack.repos == 0 && failedBack.fits == 0 && ProjectFitsService.repos(in: ctxR).isEmpty)
+    check("it puts them back once the disk has room",
+          ProjectFitsService.mergeCounting(savedRepos, in: ctxR).repos == savedRepos.count && !savedRepos.isEmpty)
 }
 
 MainActor.assumeIsolated {

@@ -88,16 +88,4 @@ struct ListFilter: Equatable {
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
         return out
     }
-
-    func apply(_ projects: [ToolProject], facts: [String: RepoFacts]) -> [ToolProject] {
-        guard isActive else { return projects }
-        return projects.filter { project in
-            if uiOnly, !project.likesUI { return false }
-            if !language.isEmpty,
-               Self.language(of: project, facts: facts).caseInsensitiveCompare(language) != .orderedSame {
-                return false
-            }
-            return true
-        }
-    }
 }

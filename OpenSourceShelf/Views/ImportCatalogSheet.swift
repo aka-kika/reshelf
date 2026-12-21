@@ -162,9 +162,13 @@ struct ImportCatalogSheet: View {
 
     private func runImport() {
         guard let plan else { return }
-        result = CatalogImportService.apply(plan,
-                                            updatingExisting: updateExisting,
-                                            into: modelContext)
+        let outcome = CatalogImportService.apply(plan,
+                                                 updatingExisting: updateExisting,
+                                                 into: modelContext)
+        result = outcome
+        // The sheet says nothing was imported: then nothing else changes
+        // either, not My Repos, not the sidebar order (review 21 Dec).
+        guard !outcome.saveFailed, !outcome.backupFailed else { return }
         // Repos of her own (My Repos) that this Mac does not have yet come
         // along with their saved fits.
         if let data = try? Data(contentsOf: request.url) {

@@ -68,6 +68,7 @@ enum RepoInfoRefreshService {
         let urls = projects.map(\.githubURL)
         let ids = projects.map(\.id)
         var notFoundIDs: [UUID] = []
+        var refreshed: [(id: UUID, githubURL: String, info: GitHubRepoInfo)] = []
         var nextPosition = 0
         var done = 0
 
@@ -85,9 +86,14 @@ enum RepoInfoRefreshService {
                 let id = ids[fetched.position]
                 switch fetched.outcome {
                 case .success(let info):
-                    if let project = LiveProject.fetch(id, in: context) {
+                    // A link edited while the request ran belongs to another
+                    // repo now: its info is not this answer (light review, 21 Dec).
+                    let asked = urls[fetched.position]
+                    if let project = LiveProject.fetch(id, in: context),
+                       GitHubRepositoryURL.dedupKey(for: project.githubURL) == GitHubRepositoryURL.dedupKey(for: asked) {
                         apply(info, to: project, result: &result)
                         result.checked += 1
+                        refreshed.append((id, asked, info))
                     }
                 case .failure(let error):
                     switch error as? CaptureError {
@@ -113,9 +119,13 @@ enum RepoInfoRefreshService {
             }
         }
 
+        if result.checked > 0 { CatalogSave.save(context) }
+        // The language, topics and archived flag live in the GitHub info
+        // store: the Metadata line, the Language filter and Fits read them
+        // there (review 21 Dec: Refresh Info and Pull left them as they were).
+        await CatalogCaptureIntelligenceService.recordRefreshed(refreshed, in: context)
         // Resolved after the last await, so the caller gets only live rows.
         result.notFound = notFoundIDs.compactMap { LiveProject.fetch($0, in: context) }
-        if result.checked > 0 { CatalogSave.save(context) }
         return result
     }
 

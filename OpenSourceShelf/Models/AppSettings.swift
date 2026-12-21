@@ -26,7 +26,7 @@ enum InspectorSection: String, CaseIterable, Identifiable, Codable {
     var icon: String {
         switch self {
         case .useCases: "list.bullet"
-        case .tags: "tag"
+        case .tags: "number"
         case .notes: "note.text"
         case .personalNote: "quote.bubble"
         case .github: "chevron.left.forwardslash.chevron.right"

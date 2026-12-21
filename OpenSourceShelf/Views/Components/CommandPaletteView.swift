@@ -36,6 +36,7 @@ struct CommandPaletteView: View {
         .onAppear {
             query = ""
             searchIndex = nil
+            tagIndex = nil
             // Read again each time the panel opens (review mcode 18).
             recents = RecentSearches.load()
             refilter()
@@ -87,7 +88,7 @@ struct CommandPaletteView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
-            TextField("Search repos or paste a GitHub link", text: $query)
+            TextField("Search repos, #tags, or paste a GitHub link", text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .focused($isSearchFocused)
@@ -145,8 +146,23 @@ struct CommandPaletteView: View {
                     }
                 }
 
+                // Tags first (21 Dec): picking one opens its list, where the
+                // tag bar narrows it further. A leading # searches tags only.
+                let tagRows = tagHits
+                let tagOffset = (isGitHubURL(query) ? 1 : 0) + recentRows.count
+                if !tagRows.isEmpty {
+                    Section {
+                        ForEach(Array(tagRows.enumerated()), id: \.element.key) { index, hit in
+                            tagRow(hit, isHighlighted: highlightedIndex == index + tagOffset)
+                                .id(Self.tagID(hit))
+                        }
+                    } header: {
+                        sectionHeader("Tags")
+                    }
+                }
+
                 let matches = filteredProjects
-                let offset = (isGitHubURL(query) ? 1 : 0) + recentRows.count
+                let offset = tagOffset + tagRows.count
                 if !matches.isEmpty {
                     Section {
                         ForEach(Array(matches.enumerated()), id: \.element.id) { index, project in
@@ -159,7 +175,7 @@ struct CommandPaletteView: View {
                     } header: {
                         sectionHeader(query.isEmpty ? "Recently Added" : "\(matches.count) result\(matches.count == 1 ? "" : "s")")
                     }
-                } else if !query.isEmpty && !isGitHubURL(query) {
+                } else if !query.isEmpty && !isGitHubURL(query) && tagRows.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 20))
@@ -272,6 +288,44 @@ struct CommandPaletteView: View {
         .accessibilityLabel("Search again: \(text)")
     }
 
+    /// One tag: the sidebar's # icon, its name, how many repos have it.
+    private func tagRow(_ hit: TagSearchIndex.Hit, isHighlighted: Bool) -> some View {
+        Button {
+            openTag(hit)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "number")
+                    .font(.system(size: 13, weight: .light))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28)
+                Text(hit.name)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(hit.count)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(ShelfTheme.muted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(isHighlighted ? ShelfTheme.selection : Color.clear)
+        .accessibilityLabel("Tag \(hit.name), \(hit.count) repos")
+    }
+
+    /// Opens the tag's list in the catalog, with no list search on top of it.
+    private func openTag(_ hit: TagSearchIndex.Hit) {
+        let typed = query.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty { RecentSearches.add(typed) }
+        searchText = ""
+        NotificationCenter.default.post(name: .selectSidebarTag, object: hit.key)
+        isPresented = false
+    }
+
+    private static func tagID(_ hit: TagSearchIndex.Hit) -> String { "tag-" + hit.key }
+
     private func runRecent(_ text: String) {
         query = text
         highlightedIndex = nil
@@ -301,9 +355,23 @@ struct CommandPaletteView: View {
     /// Built at the first letter typed after the panel opens (review C, M5),
     /// again after any save while it is open (second look 5).
     @State private var searchIndex: CatalogSearchIndex?
+    /// The shelf's tags, built with the search index (21 Dec).
+    @State private var tagIndex: TagSearchIndex?
+    /// The tags shown above the repos for what is typed.
+    @State private var tagHits: [TagSearchIndex.Hit] = []
 
     private func refilter() {
-        filteredProjects = computeFiltered()
+        let key = TagSearchIndex.key(of: query)
+        let tagsOnly = TagSearchIndex.isTagQuery(query)
+        guard !query.isEmpty, !isGitHubURL(query), tagsOnly || !key.isEmpty else {
+            tagHits = []
+            filteredProjects = computeFiltered()
+            return
+        }
+        let index = TagSearchIndex.current(tagIndex, projects: allProjects, revision: CatalogSave.revision)
+        tagIndex = index
+        tagHits = index.tags(matching: key, limit: tagsOnly ? 6 : 3)
+        filteredProjects = tagsOnly ? index.repos(taggedLike: key) : computeFiltered()
     }
 
     private func computeFiltered() -> [ToolProject] {
@@ -325,15 +393,17 @@ struct CommandPaletteView: View {
         if hasCaptureRow && index == 0 { return Self.captureRowID }
         let recentRows = shownRecents
         if recentRows.indices.contains(index) { return Self.recentID(recentRows[index]) }
+        let tagIndex = index - (hasCaptureRow ? 1 : 0) - recentRows.count
+        if tagHits.indices.contains(tagIndex) { return Self.tagID(tagHits[tagIndex]) }
         let projects = filteredProjects
-        let projectIndex = index - (hasCaptureRow ? 1 : 0) - recentRows.count
+        let projectIndex = tagIndex - tagHits.count
         return projects.indices.contains(projectIndex) ? projects[projectIndex].id.uuidString : nil
     }
 
     /// One slot per actionable row: the capture row (when the query is a
     /// GitHub URL) followed by the visible results.
     private var highlightableCount: Int {
-        (isGitHubURL(query) ? 1 : 0) + shownRecents.count + filteredProjects.count
+        (isGitHubURL(query) ? 1 : 0) + shownRecents.count + tagHits.count + filteredProjects.count
     }
 
     private func moveHighlight(_ delta: Int) {
@@ -362,8 +432,13 @@ struct CommandPaletteView: View {
             runRecent(recentRows[index])
             return true
         }
+        let tagIndex = index - (hasCaptureRow ? 1 : 0) - recentRows.count
+        if tagHits.indices.contains(tagIndex) {
+            openTag(tagHits[tagIndex])
+            return true
+        }
         let projects = filteredProjects
-        let projectIndex = index - (hasCaptureRow ? 1 : 0) - recentRows.count
+        let projectIndex = tagIndex - tagHits.count
         guard projects.indices.contains(projectIndex) else { return false }
         selectProject(projects[projectIndex])
         return true
@@ -374,6 +449,13 @@ struct CommandPaletteView: View {
 
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
+
+        // "#swift" and Return: the best matching tag's list. The list's own
+        // search does not read #, so it never gets "#swift".
+        if TagSearchIndex.isTagQuery(trimmed) {
+            if let first = tagHits.first { openTag(first) }
+            return
+        }
 
         if isGitHubURL(trimmed) {
             quickCaptureURL = trimmed

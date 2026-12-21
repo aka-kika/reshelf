@@ -184,8 +184,15 @@ struct EditProjectSheet: View {
     private func saveChanges() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return }
+        let oldLink = project.githubURL
         project.name = trimmedName
         project.githubURL = WebLink.normalized(githubURL)
+        // Another repo: its owner's icon and its GitHub info, not the old one's
+        // (review 21 Dec: the old owner's icon stayed for good).
+        let linkChanged = GitHubRepositoryURL.dedupKey(for: project.githubURL) != GitHubRepositoryURL.dedupKey(for: oldLink)
+        let ownerChanged = GitHubRepositoryURL.ownerAndRepo(from: project.githubURL)?.owner.lowercased()
+            != GitHubRepositoryURL.ownerAndRepo(from: oldLink)?.owner.lowercased()
+        if ownerChanged { project.iconData = nil }
         project.websiteURL = WebLink.normalized(websiteURL)
         project.category = category.trimmingCharacters(in: .whitespaces)
         project.shortDescription = shortDescription.trimmingCharacters(in: .whitespaces)
@@ -206,6 +213,8 @@ struct EditProjectSheet: View {
             modelContext.rollback()
             return
         }
+        if ownerChanged { IconFetcher.fetch(for: project, in: modelContext) }
+        if linkChanged { CatalogCaptureIntelligenceService.upsertFromCatalogSave(project) }
         isPresented = false
     }
 }

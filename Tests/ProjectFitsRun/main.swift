@@ -207,6 +207,28 @@ func run() async throws {
     await ProjectFitsRunner.shared.waitForQueue()
     check("7daa: without Stop each added repo runs", three.allSatisfy { $0.lastRunAt != nil })
 
+    // Review 21 Dec: Stop while GitHub is still answering shows no error.
+    let stall = ProjectFitsService.add([("kika/Stall", "https://github.com/kika/Stall", "")], in: ctx)
+    FakeGitHub.pages["/repos/kika/stall/readme"] = .stallUntilStopped
+    ProjectFitsRunner.shared.run(stall.map(\.id), in: ctx)
+    var waited = 0
+    while !FakeGitHub.requested.contains("/repos/kika/stall/readme"), waited < 2000 {
+        try? await Task.sleep(nanoseconds: 1_000_000); waited += 1
+    }
+    check("the run is reading her README when Stop comes",
+          FakeGitHub.requested.contains("/repos/kika/stall/readme"))
+    ProjectFitsRunner.shared.stop(stall[0].id)
+    await ProjectFitsRunner.shared.waitForQueue()
+    // The queue lets go first; the run itself ends a moment later.
+    waited = 0
+    while ProjectFitsRunner.shared.isRunning(stall[0].id), waited < 2000 {
+        try? await Task.sleep(nanoseconds: 1_000_000); waited += 1
+    }
+    check("the stopped run has ended", !ProjectFitsRunner.shared.isRunning(stall[0].id))
+    check("Stop during a GitHub read shows no error", ProjectFitsRunner.shared.failure[stall[0].id] == nil
+          && stall[0].lastRunAt == nil)
+    ProjectFitsService.remove(stall[0], in: ctx)
+
     // 7daa: Remove from Sidebar removes nothing when its backup fails.
     let realBackups = CatalogBackupService.backupsDirectoryOverride
     let blocker = backups.appendingPathComponent("not-a-folder")
@@ -320,6 +342,21 @@ Task { @MainActor in
 }
 while done.wait(timeout: .now()) == .timedOut {
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+}
+// Review 21 Dec: the GitHub facts are read once, and again only after the
+// metadata store was written (a clone change no longer reloads them).
+MainActor.assumeIsolated {
+    var reads = 0
+    ProjectFitsRunner.factsSource = { reads += 1; return [:] }
+    _ = ProjectFitsRunner.facts(reload: true)
+    let first = reads
+    _ = ProjectFitsRunner.facts(); _ = ProjectFitsRunner.facts()
+    check("facts are not read again on every ask", reads == first)
+    ProjectFitsRunner.metadataChanged()
+    _ = ProjectFitsRunner.facts()
+    check("a write to the GitHub info store reads them again once", reads == first + 1)
+    _ = ProjectFitsRunner.facts()
+    check("and only once", reads == first + 1)
 }
 // Review C (M37): the repo list says when the page limit stopped it.
 check("five full pages: stopped at the limit", ProjectFitsGitHub.stoppedAtLimit(pagesRead: 5, lastPageCount: 100))

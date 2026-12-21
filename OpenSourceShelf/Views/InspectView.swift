@@ -20,15 +20,41 @@ struct InspectView: View {
     @AppStorage(LicenseInfo.warnStorageKey) private var warnOnStrictLicense = true
     @Query private var appSettingsQuery: [AppSettings]
     @Query(sort: \CatalogFolder.sortIndex) private var folders: [CatalogFolder]
-    @State private var isEditing: Bool = false
-    @State private var githubMetadata: RepositoryMetadataRecord?
-    @State private var isCloningLocalCopy = false
-    @State private var localCopyNotice: String?
-    @State private var cloneUpdateStatus: CatalogCloneService.UpdateStatus?
-    @State private var isCheckingUpdates = false
-    @State private var isPulling = false
+    /// The repo the Edit sheet was opened for: it edits that repo even if
+    /// another one is picked meanwhile (the panel is no longer rebuilt).
+    @State private var editingProject: ToolProject?
     @ObservedObject private var cloneEdits = CloneEditsStore.shared
-    @State private var isConfirmingDelete = false
+    /// The repo the Remove question asks about, fixed when it opens.
+    @State private var deleteRequest: DeleteRequest?
+
+    struct DeleteRequest {
+        let project: ToolProject
+        let name: String
+        let isCloned: Bool
+    }
+
+    /// What the panel found out about one repo. One panel shows every repo
+    /// (speed fix 2, 20 Dec), so this is kept per repo: GitHub info or a
+    /// clone check that comes back after a switch lands on its own repo and
+    /// never shows on the one picked since.
+    struct Findings {
+        var githubMetadata: RepositoryMetadataRecord?
+        var cloneUpdateStatus: CatalogCloneService.UpdateStatus?
+        var isCheckingUpdates = false
+        var isPulling = false
+        var isCloningLocalCopy = false
+        var localCopyNotice: String?
+
+        var isBusy: Bool { isCheckingUpdates || isPulling || isCloningLocalCopy }
+    }
+    @State private var findings = PerRepo(empty: Findings())
+
+    private var githubMetadata: RepositoryMetadataRecord? { findings[project.id].githubMetadata }
+    private var cloneUpdateStatus: CatalogCloneService.UpdateStatus? { findings[project.id].cloneUpdateStatus }
+    private var isCheckingUpdates: Bool { findings[project.id].isCheckingUpdates }
+    private var isPulling: Bool { findings[project.id].isPulling }
+    private var isCloningLocalCopy: Bool { findings[project.id].isCloningLocalCopy }
+    private var localCopyNotice: String? { findings[project.id].localCopyNotice }
 
     private var currentFolder: CatalogFolder? {
         guard let id = project.folderID else { return nil }
@@ -36,14 +62,22 @@ struct InspectView: View {
     }
 
     private func loadGitHubMetadata() async {
+        let id = project.id
         let githubURL = project.githubURL
         let projectName = project.name
         let metadata = await Task.detached(priority: .userInitiated) {
             InspectDetailLoader.loadGitHubMetadata(githubURL: githubURL, projectName: projectName)
         }.value
         guard !Task.isCancelled else { return }
-        githubMetadata = metadata
+        findings[id].githubMetadata = metadata
     }
+
+    /// The top of the scroll area: a newly picked repo opens there.
+    private static let topAnchor = "inspectorTop"
+    /// From a section heading to its first line, the same in every section
+    /// (spacing pass, 20 Dec): space.label 10 under the heading's own 2, as
+    /// METADATA had (its first line sits on the sidebar's first row line).
+    static let headingGap: CGFloat = 10
 
     private var inspectorSettings: AppSettings {
         appSettingsQuery.first ?? AppSettings()
@@ -70,6 +104,7 @@ struct InspectView: View {
                 }
             }
 
+            ScrollViewReader { scroller in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) {
                     if let whyItFits {
@@ -78,12 +113,14 @@ struct InspectView: View {
                     metadataSection
 
                     if !project.longDescription.isEmpty {
-                        Divider().padding(.vertical, 16)
-                        sectionTitle("Description")
-                        Text(GitHubText.clean(project.longDescription))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .lineSpacing(4)
+                        InspectorRule()
+                        VStack(alignment: .leading, spacing: Self.headingGap) {
+                            sectionTitle("Description")
+                            Text(GitHubText.clean(project.longDescription))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .lineSpacing(4)
+                        }
                     }
 
                     // Render configurable inspector sections in user-defined order.
@@ -93,10 +130,10 @@ struct InspectView: View {
 
                     // Local copy — clone the repo to disk. Always shown now; the
                     // richer v2 clone/fetch section that used to replace it is gone.
-                    Divider().padding(.vertical, 12)
+                    InspectorRule()
                     localCopySection
 
-                    Divider().padding(.vertical, 12)
+                    InspectorRule()
                     HStack {
                         Text("Added")
                             .font(.system(size: 11))
@@ -174,15 +211,30 @@ struct InspectView: View {
                     }
                 }
                 .padding(20)
+                // Each repo opens at the top, margin included, as when the
+                // panel was new.
+                .id(Self.topAnchor)
             }
             .quietScrollBars()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .onChange(of: project.id) { _, picked in
+                scroller.scrollTo(Self.topAnchor, anchor: .top)
+                // The last repo's answers go, unless something still runs
+                // for it (a pull, a clone, a check): that lands on its own
+                // repo. The repo now picked keeps what it has, so a clone that
+                // failed while she looked at another one still says why.
+                findings.keepOnly { id, found in found.isBusy || id == picked }
+            }
+            }
 
             // Edit and Delete in a foot like the list's, on the same line: they
             // were the last scroll row and got cut by the window's edge.
             // Delete sits alone at the right end.
             ColumnFoot(sideInset: 20) {
-                Button(action: { presentSheetAfterEndingTextEditing { isEditing = true } }) {
+                Button(action: {
+                    let shown = project
+                    presentSheetAfterEndingTextEditing { editingProject = shown }
+                }) {
                     Label("Edit", systemImage: "pencil")
                         .font(.system(size: 11))
                 }
@@ -192,7 +244,10 @@ struct InspectView: View {
                 // The one that takes it away stands alone, last (the manual).
                 Spacer(minLength: 0)
 
-                Button(role: .destructive, action: { isConfirmingDelete = true }) {
+                Button(role: .destructive, action: {
+                    deleteRequest = DeleteRequest(project: project, name: project.name,
+                                                  isCloned: CatalogCloneService.isCloned(project))
+                }) {
                     Label("Delete", systemImage: "trash")
                         .font(.system(size: 11))
                 }
@@ -201,28 +256,35 @@ struct InspectView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .confirmationDialog("Remove \(project.name)?", isPresented: $isConfirmingDelete) {
+        // The question and its buttons act on the repo it was asked about,
+        // whatever is picked meanwhile.
+        .confirmationDialog("Remove \(deleteRequest?.name ?? project.name)?",
+                            isPresented: Binding(get: { deleteRequest != nil },
+                                                 set: { if !$0 { deleteRequest = nil } }),
+                            presenting: deleteRequest) { request in
             // Most often only the clone is meant to go (Kika, 2026-10-03), so
             // offer that first when there is one.
-            if CatalogCloneService.isCloned(project) {
-                Button("Remove Local Clone Only", action: removeLocalCloneOnly)
+            if request.isCloned {
+                Button("Remove Local Clone Only") { removeLocalCloneOnly(request.project) }
             }
-            Button("Remove from Catalog", role: .destructive, action: deleteProject)
+            Button("Remove from Catalog", role: .destructive) { deleteProject(request.project) }
             Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(CatalogCloneService.isCloned(project)
+        } message: { request in
+            Text(request.isCloned
                  ? "Remove Local Clone Only moves the cloned folder to the Trash and keeps the entry. Remove from Catalog takes the entry out (a backup is written first, so Restore from Backup can bring it back) and leaves the cloned folder on disk."
-                 : "“\(project.name)” will be removed from your catalog. A backup is written first, so Restore from Backup can bring it back.")
+                 : "“\(request.name)” will be removed from your catalog. A backup is written first, so Restore from Backup can bring it back.")
         }
         .background(ShelfTheme.paper)
-        .sheet(isPresented: $isEditing) {
-            EditProjectSheet(project: project, isPresented: $isEditing)
+        .sheet(item: $editingProject) { target in
+            EditProjectSheet(project: target, isPresented: Binding(
+                get: { editingProject != nil },
+                set: { if !$0 { editingProject = nil } }))
         }
         // See presentSheetAfterEndingTextEditing: clear a wedged (claims-presented
         // but not-on-screen) Edit sheet so presentation recovers without a restart.
         .onReceive(NotificationCenter.default.publisher(for: .verifyWedgedSheets)) { _ in
             guard !NSApp.windows.contains(where: { $0.isVisible && $0.isSheet }) else { return }
-            isEditing = false
+            editingProject = nil
         }
         .task(id: project.id) {
             await loadGitHubMetadata()
@@ -238,62 +300,57 @@ struct InspectView: View {
         switch section {
         case .useCases:
             if !project.useCases.isEmpty, inspectorSettings.showInspectorUseCases {
-                Divider().padding(.vertical, 16)
-                sectionTitle("Use Cases")
-                ForEach(project.useCases, id: \.self) { useCase in
-                    useCaseRow(useCase)
+                InspectorRule()
+                VStack(alignment: .leading, spacing: Self.headingGap) {
+                    sectionTitle("Use Cases")
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(project.useCases, id: \.self) { useCase in
+                            useCaseRow(useCase)
+                        }
+                    }
                 }
             }
 
         case .tags:
-            if !project.tags.isEmpty, inspectorSettings.showInspectorTags {
-                Divider().padding(.vertical, 16)
-                sectionTitle("Tags")
-                FlowLayout(spacing: 6) {
-                    ForEach(project.tags, id: \.self) { tag in
-                        Button {
-                            NotificationCenter.default.post(
-                                name: .selectSidebarTag,
-                                object: SidebarTagRanking.key(for: tag)
-                            )
-                        } label: {
-                            Text(tag)
-                                .font(.system(size: 11))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 4)
-                                        .fill(Color.primary.opacity(0.06))
-                                )
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("Show every repo tagged \(tag)")
-                    }
+            // Shown with no tags too: its + adds the first one (Kika, 21 Dec).
+            if inspectorSettings.showInspectorTags {
+                InspectorRule()
+                VStack(alignment: .leading, spacing: Self.headingGap) {
+                    sectionTitle("Tags")
+                    // Made fresh for each repo, like the note section: a tag
+                    // being typed only ever lands on the repo it was typed for.
+                    TagChips(project: project)
+                        .id(project.id)
                 }
             }
 
         case .notes:
             if !project.notes.isEmpty, inspectorSettings.showInspectorNotes {
-                Divider().padding(.vertical, 16)
-                sectionTitle("Notes")
-                Text(project.notes)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(4)
+                InspectorRule()
+                VStack(alignment: .leading, spacing: Self.headingGap) {
+                    sectionTitle("Notes")
+                    Text(project.notes)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(4)
+                }
             }
 
         case .personalNote:
             // Unlike other sections this renders even when empty — the collapsed
             // row is the only affordance for adding the note from the inspector.
             if inspectorSettings.showInspectorPersonalNote {
-                Divider().padding(.vertical, 16)
+                InspectorRule()
+                // Made fresh for each repo, as before speed fix 2: its text
+                // box only ever writes to the repo it was made for, and it
+                // saves on its way out when another repo is picked.
                 PersonalNoteSection(project: project)
+                    .id(project.id)
             }
 
         case .github:
             if shouldShowGitHubMetadataSection, inspectorSettings.showInspectorGitHub {
-                Divider().padding(.vertical, 12)
+                InspectorRule()
                 githubMetadataSection
             }
 
@@ -317,36 +374,48 @@ struct InspectView: View {
             }
             // A GitHub repo always says its license, in plain words: an empty
             // one is "No license", NOASSERTION is "Unclear license" (review
-            // 18 Dec). The category shows even without stars or a license.
+            // 18 Dec). No category here (Kika, 21 Dec: a guess that can be
+            // wrong is not a fact about the repo; the list row still shows it).
             let showsLicense = !project.license.isEmpty || hasGitHubURL
-            if !project.stars.isEmpty || showsLicense || !project.category.isEmpty {
-                HStack(spacing: 6) {
+            let language = repoLanguage
+            if !project.stars.isEmpty || showsLicense || !language.isEmpty {
+                // Whole pieces wrap to a second line in a narrow panel, never
+                // a word inside one ("Unclear / license", 21 Dec).
+                FlowLayout(spacing: 6) {
                     if !project.stars.isEmpty {
                         HStack(spacing: 3) {
                             Image(systemName: "star.fill")
                                 .font(.system(size: 9))
-                                .foregroundStyle(.yellow)
+                                // Gray, not yellow: the star is GitHub's count,
+                                // not a mark of hers (Kika's pick, 60/30/10 pass, 20 Dec).
+                                .foregroundStyle(.secondary)
                             Text(project.stars)
                                 .font(.system(size: 11))
                         }
                     }
-                    if !project.stars.isEmpty && showsLicense {
-                        Text("·").foregroundStyle(.secondary)
-                    }
                     if showsLicense {
-                        Text(LicenseGroup.displayName(for: project.license))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .help(project.license.isEmpty ? "GitHub found no license" : project.license)
-                        LicenseInfoButton(license: project.license)
-                    }
-                    if !project.category.isEmpty {
-                        if !project.stars.isEmpty || showsLicense {
-                            Text("·").foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            if !project.stars.isEmpty {
+                                Text("·").foregroundStyle(.secondary)
+                            }
+                            Text(LicenseGroup.displayName(for: project.license))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .help(project.license.isEmpty ? "GitHub found no license" : project.license)
+                            LicenseInfoButton(license: project.license)
                         }
-                        Text(project.category)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                    }
+                    // GitHub's main language last (Kika, 21 Dec): "Swift".
+                    if !language.isEmpty {
+                        HStack(spacing: 6) {
+                            if !project.stars.isEmpty || showsLicense {
+                                Text("·").foregroundStyle(.secondary)
+                            }
+                            Text(language)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .help("GitHub's main language for this repo")
+                        }
                     }
                 }
             }
@@ -474,7 +543,7 @@ struct InspectView: View {
                   !isCheckingUpdates, !isPulling else { return }
             let behind = (note.userInfo?["behind"] as? Bool) ?? false
             let status: CatalogCloneService.UpdateStatus = behind ? .updatesAvailable : .upToDate
-            cloneUpdateStatus = status
+            findings[project.id].cloneUpdateStatus = status
             CatalogCloneService.rememberUpdateStatus(status, for: project.id)
         }
     }
@@ -493,12 +562,20 @@ struct InspectView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.green)
             case .updatesAvailable:
-                HStack(spacing: 8) {
-                    Label("Updates available", systemImage: "arrow.down.circle")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.orange)
-                    Button("Pull") { pullUpdates() }
-                        .controlSize(.small)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Label("Updates available", systemImage: "arrow.down.circle")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.orange)
+                        Button("Pull") { pullUpdates() }
+                            .controlSize(.small)
+                    }
+                    // What a Pull would bring (21 Dec): its own view per repo
+                    // and commit pair, so an answer never lands on another repo.
+                    if let tips = CatalogCloneService.updateTips(for: project.id) {
+                        UpstreamChangesList(githubURL: project.githubURL, local: tips.local, remote: tips.remote)
+                            .id("\(project.id.uuidString)|\(tips.local)|\(tips.remote)")
+                    }
                 }
             case let .error(message):
                 HStack(spacing: 6) {
@@ -524,11 +601,11 @@ struct InspectView: View {
     }
 
     private func checkUpdates() async {
-        isCheckingUpdates = true
         let id = project.id // the row may be deleted during the check
+        findings[id].isCheckingUpdates = true
         let status = await CatalogCloneService.updateStatus(for: project)
-        cloneUpdateStatus = status
-        isCheckingUpdates = false
+        findings[id].cloneUpdateStatus = status
+        findings[id].isCheckingUpdates = false
         // Keep the list row's "updates available" dot in sync with what we found.
         switch status {
         case .upToDate: broadcastBehind(false, id: id)
@@ -538,21 +615,21 @@ struct InspectView: View {
     }
 
     private func pullUpdates() {
-        isPulling = true
         let id = project.id
+        findings[id].isPulling = true
         Task {
             do {
                 try await CatalogCloneService.pull(project)
                 await MainActor.run {
-                    isPulling = false
-                    cloneUpdateStatus = .upToDate
+                    findings[id].isPulling = false
+                    findings[id].cloneUpdateStatus = .upToDate
                     broadcastBehind(false, id: id) // clear the orange row dot now that it's current
                     CloneEditsStore.shared.set(id, hasEdits: false)
                 }
             } catch {
                 await MainActor.run {
-                    isPulling = false
-                    cloneUpdateStatus = .error(error.localizedDescription)
+                    findings[id].isPulling = false
+                    findings[id].cloneUpdateStatus = .error(error.localizedDescription)
                     if case GitClientError.localChangesPresent = error { CloneEditsStore.shared.set(id, hasEdits: true) }
                 }
             }
@@ -575,9 +652,12 @@ struct InspectView: View {
         let id = project.id // the row may be deleted during git status
         // Local edits: one local git status when the repo is selected.
         await CloneEditsStore.shared.check(project)
-        guard LiveProject.isAlive(project), cloneUpdateStatus == nil, !isCheckingUpdates else { return }
+        // Up or Down past a clone cancels this task: no ls-remote for a repo
+        // already left behind (review 21 Dec).
+        guard !Task.isCancelled, LiveProject.isAlive(project), cloneUpdateStatus == nil,
+              !isCheckingUpdates else { return }
         if let known = CatalogCloneService.cachedUpdateStatus(for: id) {
-            cloneUpdateStatus = known
+            findings[id].cloneUpdateStatus = known
             return
         }
         await checkUpdates()
@@ -585,18 +665,19 @@ struct InspectView: View {
 
     private func cloneLocalCopy() {
         guard CloneLicenseConfirm.allows(name: project.name, license: project.license) else { return }
-        isCloningLocalCopy = true
-        localCopyNotice = nil
+        let id = project.id
+        findings[id].isCloningLocalCopy = true
+        findings[id].localCopyNotice = nil
         Task {
             do {
                 _ = try await CatalogCloneService.clone(project)
                 await MainActor.run {
-                    isCloningLocalCopy = false
+                    findings[id].isCloningLocalCopy = false
                 }
             } catch {
                 await MainActor.run {
-                    isCloningLocalCopy = false
-                    localCopyNotice = error.localizedDescription
+                    findings[id].isCloningLocalCopy = false
+                    findings[id].localCopyNotice = error.localizedDescription
                 }
             }
         }
@@ -635,6 +716,13 @@ struct InspectView: View {
                 }
             }
         }
+    }
+
+    /// GitHub's main language: from the GitHub info loaded for this repo, or
+    /// at once from the facts the list's Language filter already holds.
+    private var repoLanguage: String {
+        if let loaded = githubMetadata?.primaryLanguage, !loaded.isEmpty { return loaded }
+        return ListFilter.language(of: project, facts: ProjectFitsRunner.facts())
     }
 
     private var hasGitHubURL: Bool {
@@ -687,7 +775,6 @@ struct InspectView: View {
                 .font(.system(size: 12))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 3)
     }
 
     /// The GitHub link as owner/repo in full, never cut (Kika's look, 29 Nov: the
@@ -756,17 +843,21 @@ struct InspectView: View {
             .padding(.bottom, 2)
     }
 
-    private func removeLocalCloneOnly() {
+    private func removeLocalCloneOnly(_ target: ToolProject) {
+        let id = target.id
         do {
-            try CatalogCloneService.removeClone(project)
-            cloneUpdateStatus = nil
-            broadcastBehind(false)
+            try CatalogCloneService.removeClone(target)
+            findings[id].cloneUpdateStatus = nil
+            broadcastBehind(false, id: id)
         } catch {
-            localCopyNotice = error.localizedDescription
+            findings[id].localCopyNotice = error.localizedDescription
         }
     }
 
-    private func deleteProject() {
+    private func deleteProject(_ project: ToolProject) {
+        deleteRequest = nil
+        // Read before the delete: a deleted repo can't be read any more.
+        let removesShown = project.id == self.project.id
         guard CatalogBackupService.writeSnapshot(from: modelContext, reason: "Before removing \(project.name)") else {
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -787,7 +878,8 @@ struct InspectView: View {
             CatalogBackupService.noteProjectCount(old: 1, new: 0)
         }
         AppRefreshBus.emit(.catalogStateUpdated)
-        onDelete?()
+        // The list's pick goes only when the repo on screen went.
+        if removesShown { onDelete?() }
     }
 
     private func decodeStringArray(_ json: String) -> [String] {
@@ -858,7 +950,7 @@ private struct PersonalNoteSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: InspectView.headingGap) {
             Button {
                 withAnimation(.easeInOut(duration: 0.15)) { isExpanded.toggle() }
             } label: {
@@ -918,8 +1010,9 @@ private struct PersonalNoteSection: View {
 
     private func saveNote() {
         guard let context = project.modelContext else { return }
-        isEdited = false
-        CatalogSave.save(context, "why you saved \(project.name)")
+        // Her words stay in the box when the save fails, still marked as
+        // edited, so leaving the field tries again (review 21 Dec).
+        if CatalogSave.save(context, "why you saved \(project.name)") { isEdited = false }
     }
 }
 
@@ -943,5 +1036,195 @@ struct ShelfMark: View {
             .foregroundStyle(tint)
             .help(status.displayName)
             .accessibilityLabel(status.displayName)
+    }
+}
+
+/// The line between two inspector sections (Design Ops, Inspector): open, on
+/// the content's edges, in the column-line color, 14 over it and 14 to the
+/// next heading's capitals under it (spacing pass, 20 Dec: they were 16 here
+/// and 12 there, in the system's separator color).
+private struct InspectorRule: View {
+    /// A 10.5 pt semibold heading's frame starts 2.75 pt above its capitals.
+    static let capitalsTop: CGFloat = 2.75
+
+    var body: some View {
+        ColumnHairline()
+            .padding(.top, 14)
+            .padding(.bottom, 14 - Self.capitalsTop)
+    }
+}
+
+/// A repo's tags in the details panel (Kika, 21 Dec): a click shows every repo
+/// with the tag, right-click removes it, and + adds one by hand. Refresh Info
+/// never changes tags, so hers stay.
+private struct TagChips: View {
+    let project: ToolProject
+    @Environment(\.modelContext) private var modelContext
+    @State private var isAdding = false
+    @State private var draft = ""
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            // Each spelling once: Edit can store "swift, swift", and two chips
+            // with one id draw wrongly (review 21 Dec).
+            ForEach(Self.unique(project.tags), id: \.self) { tag in
+                Button {
+                    NotificationCenter.default.post(
+                        name: .selectSidebarTag,
+                        object: SidebarTagRanking.key(for: tag)
+                    )
+                } label: {
+                    chip(Text(tag))
+                }
+                .buttonStyle(.plain)
+                .help("Show every repo tagged \(tag)")
+                .contextMenu {
+                    Button("Remove Tag") { remove(tag) }
+                }
+            }
+            if isAdding {
+                TextField("New tag", text: $draft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11))
+                    .frame(width: 96)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+                    .focused($fieldFocused)
+                    .onAppear { DispatchQueue.main.async { fieldFocused = true } }
+                    .onSubmit(add)
+                    .onExitCommand(perform: close)
+                    .onChange(of: fieldFocused) { _, focused in
+                        if !focused { close() }
+                    }
+            } else {
+                Button { isAdding = true } label: {
+                    chip(Image(systemName: "plus").font(.system(size: 9, weight: .semibold)))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Add a tag")
+                .accessibilityLabel("Add a tag")
+            }
+        }
+    }
+
+    private func chip<Label: View>(_ label: Label) -> some View {
+        label
+            .font(.system(size: 11))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+            .contentShape(Rectangle())
+    }
+
+    private static func unique(_ tags: [String]) -> [String] {
+        var seen = Set<String>()
+        return tags.filter { seen.insert($0).inserted }
+    }
+
+    /// Return: the tag goes on this repo, and the field stays open for the next.
+    private func add() {
+        defer { draft = "" }
+        guard let next = TagNarrowing.adding(draft, to: project.tags) else { return }
+        saveTags(next)
+    }
+
+    /// Escape, or a click elsewhere: a half-typed tag is dropped, never added.
+    private func close() {
+        draft = ""
+        isAdding = false
+    }
+
+    private func remove(_ tag: String) {
+        saveTags(TagNarrowing.removing(tag, from: project.tags))
+    }
+
+    /// A failed save (CatalogSave has said so) puts the tags back as they are
+    /// on disk, so the chips, the counts and a relaunch agree (review 21 Dec).
+    private func saveTags(_ tags: [String]) {
+        let before = project.tags
+        project.tags = tags
+        if !CatalogSave.save(modelContext, "the tag") { project.tags = before }
+    }
+}
+
+/// The newest commits on GitHub that the clone does not have yet
+/// (`UpstreamChanges`), under "Updates available": what a Pull would bring.
+private struct UpstreamChangesList: View {
+    let githubURL: String
+    let local: String
+    let remote: String
+    @State private var summary: UpstreamChanges.Summary?
+    @State private var failure: String?
+
+    init(githubURL: String, local: String, remote: String) {
+        self.githubURL = githubURL
+        self.local = local
+        self.remote = remote
+        // Asked already this session: shown at once, no request.
+        _summary = State(initialValue: UpstreamChanges.cached(githubURL: githubURL, localSHA: local, remoteSHA: remote))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let summary {
+                if !summary.changes.isEmpty {
+                    // "Changelog" (Kika, 21 Dec: "New on GitHub" read as confusing).
+                    Text("Changelog")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    ForEach(Array(summary.changes.enumerated()), id: \.offset) { _, change in
+                        Text(change.title)
+                            .font(.system(size: 11))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .help(Self.help(for: change))
+                    }
+                }
+                Link(summary.hasMore ? "See all changes on GitHub" : "See the changes on GitHub",
+                     destination: summary.compareURL)
+                    .font(.system(size: 11))
+                    .foregroundStyle(ShelfTheme.link)
+            } else if let failure {
+                Text("Couldn't read what changed: \(failure)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Reading what changed…")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        guard summary == nil else { return }
+        // A repo only passed over with Up or Down asks GitHub nothing: the
+        // limit without a token is 60 an hour (light review, 21 Dec).
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        guard !Task.isCancelled else { return }
+        do {
+            if let found = try await UpstreamChanges.load(githubURL: githubURL, localSHA: local, remoteSHA: remote) {
+                summary = found
+            } else {
+                failure = "GitHub's answer could not be read."
+            }
+        } catch {
+            // Gone from the panel (another repo picked): say nothing.
+            guard !Task.isCancelled else { return }
+            failure = error.localizedDescription
+        }
+    }
+
+    private static func help(for change: UpstreamChanges.Change) -> String {
+        guard let date = change.date else { return change.title }
+        return change.title + "\n" + date.formatted(date: .abbreviated, time: .shortened)
     }
 }

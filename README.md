@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/signed%20%26%20notarized-Developer%20ID-4c1" alt="signed and notarized with a Developer ID">
   <img src="https://img.shields.io/badge/auto--update-Sparkle-orange" alt="updates through Sparkle">
   <img src="https://img.shields.io/badge/AI-on--device%20only-8a63d2" alt="AI runs on-device only">
-  <a href="https://github.com/aka-kika/reshelf/releases/latest"><img src="https://img.shields.io/badge/version-1.17.3-1f8fff" alt="version 1.17.3"></a>
+  <a href="https://github.com/aka-kika/reshelf/releases/latest"><img src="https://img.shields.io/badge/version-1.19.0-1f8fff" alt="version 1.19.0"></a>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license: MIT">
 </p>
 
@@ -64,7 +64,7 @@ The first build fetches **GRDB** through Swift Package Manager. The Dock and men
 
 Copy a GitHub link and press **⌘V** anywhere in the window (or paste into **⌘K** or **⌘N**). reshelf fetches the repo's details and puts it in a category (Database, AI / Agent, macOS and so on) without any AI. If it is already on your shelf, you get an "Already on your shelf" card and Return jumps to it; **Remove Duplicate Repos** cleans up older doubles.
 
-**⌘K** is also the search: with an empty field it lists your recent searches and the repos you added last, and typing searches the whole shelf: names, descriptions, categories, tags and your notes.
+**⌘K** is also the search: with an empty field it lists your recent searches and the repos you added last, and typing searches the whole shelf: names, descriptions, categories, tags and your notes. Tags that match show on top; pick one to open its list. Start with **#** (`#swift`) to search tags only, and **Return** opens the best matching tag.
 
 <p align="center">
   <img src="assets/reshelf-search-dark.png" alt="reshelf: the search panel over the window, with a field that says Search repos or paste a GitHub link, a Recently Searched list and the recently added repos, in dark mode" width="900">
@@ -78,6 +78,7 @@ On Macs with Apple Intelligence, **Capture Assist** can fill in use cases, a not
 - **Folders for a project:** clone thirty repos for one project and group them (right-click → **Folder**). Folders are separate from categories (what a repo *is*) and shelves (how much you value it). Deleting a folder only ungroups.
 - **Many at once:** **⌘-click** rows (or **⇧-click** a range), then move them to a shelf, add them to a folder, or remove their clones together.
 - **Browse by anything:** shelf, live category list, folders, tags (most used or recently added) or Cloned. Sort by Recently Added, Recently Updated, Name or Stars, either way round, and filter any list by language or **UI Only**.
+- **Several tags at once:** on a tag list, the bar under the title offers the tags most common among those repos; each one you add keeps only the repos that have it too, and **Reset** goes back to All Repos. Add your own tags with the **+** in the details panel; right-click a tag to remove it.
 - **One part at a time:** the menu at the foot of the sidebar shows every section, or only My Repos, Folders, Categories or Tags under the Library.
 - **The UI mark:** right-click a repo whose app looks good and press the brush: the row shows a small brush, the inspector says "You like its look", and **UI Only** (the language menu above the list) filters any list to them.
 
@@ -114,7 +115,7 @@ Only when you say so. Nothing is cloned to look at your shelf:
 
 Right-click a repo → **Clone Repo**. Full clones land at `~/reshelf/repos/<Category>/<repo>`, so you can point an AI agent at one category. It works without `git-lfs`; cloning uses git from Apple's Command Line Tools (run `xcode-select --install` once if they are missing).
 
-A read-only `git ls-remote` tells you which clones are behind. **Pull** updates one, **Check Clones for Updates** (⌘⇧U) sweeps them all, and right-click a folder → **Pull Repos** updates one project's clones. Remove Local Clone moves a clone to the Trash.
+A read-only `git ls-remote` tells you which clones are behind, and the details panel lists the newest commits a Pull would bring. **Pull** updates one, **Check Clones for Updates** (⌘⇧U) sweeps them all, and right-click a folder → **Pull Repos** updates one project's clones. Remove Local Clone moves a clone to the Trash.
 
 <p align="center">
   <img src="assets/reshelf-cloned-dark.png" alt="reshelf: the Cloned filter with three cloned repos, and the inspector's Local Copy saying Up to date, with Reveal in Finder and Open in, in dark mode" width="900">
@@ -179,7 +180,7 @@ Built something that talks to reshelf, like a script or another integration? Ope
 
 ## Privacy
 
-- **GitHub** is asked only about the repos you save: when you capture or import one (its details and its owner's avatar as the icon), when you pull a clone or use Shelf → Refresh Info, and for update checks on clones. Missing icons are fetched again at launch.
+- **GitHub** is asked only about the repos you save: when you capture or import one (its details and its owner's avatar as the icon), when you pull a clone or use Shelf → Refresh Info, for update checks on clones, and for the list of new commits on a clone that is behind. Missing icons are fetched again at launch.
 - **My Repos and fits** read your repo list and READMEs, and the READMEs of the best matches, only when you add your repos or run fits. A GitHub token (Settings → Capture, kept in the Keychain) is optional and adds your private repos.
 - **AI** runs on the device only; there is no cloud provider to choose.
 - **Updates:** Sparkle fetches a static appcast from GitHub Pages. Every update is EdDSA-signed and notarized; automatic checks can be turned off in Settings.
@@ -220,7 +221,7 @@ I kept finding great open-source repos in browser tabs, GitHub stars and links I
 
 ## Release
 
-Releases are signed, notarized universal DMGs on the [Releases](https://github.com/aka-kika/reshelf/releases) page; notes per version are in [CHANGELOG.md](CHANGELOG.md) and [docs/release-notes/](docs/release-notes/). The newest is 1.17.3.
+Releases are signed, notarized universal DMGs on the [Releases](https://github.com/aka-kika/reshelf/releases) page; notes per version are in [CHANGELOG.md](CHANGELOG.md) and [docs/release-notes/](docs/release-notes/). The newest is 1.19.0.
 
 ## Contributing
 

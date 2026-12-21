@@ -318,6 +318,8 @@ struct OpenSourceShelfApp: App {
         LegacyNameMigration.runIfNeeded()
         // The old one-choice sort becomes a field and a direction (18 Dec).
         CatalogSort.migrateIfNeeded()
+        // The clones folder is read while the store and the window load.
+        CatalogCloneService.warmCloneIndex()
 
         #if DEBUG
         Self.runDebugCommandIfRequested()

@@ -146,7 +146,9 @@ enum CatalogBackupService {
         // Both sides go through the file format: it stores dates to the whole
         // second, so comparing against the live rows (sub-second dates) said
         // "changed" every time and filled the 30 slots with identical copies.
-        let newContents = SnapshotContents(data)
+        // Only a routine write compares; a labelled one is always written, and
+        // the main thread waits for it (review 21 Dec: it decoded its own file).
+        let newContents = reason == nil ? SnapshotContents(data) : nil
         var replacing: URL?
         if reason == nil, let newContents, let newest = snapshotURLs().first,
            let existing = contents(of: newest) {
@@ -417,12 +419,16 @@ enum CatalogBackupService {
     /// missing) catalog. Not when the user emptied it on purpose. Returns `true`
     /// if a restore happened.
     @MainActor
-    static func restoreIfCatalogEmpty(context: ModelContext) -> Bool {
+    static func restoreIfCatalogEmpty(context: ModelContext) -> EmptyCatalogRestore {
         let count = (try? context.fetchCount(FetchDescriptor<ToolProject>())) ?? 0
-        guard count == 0, !emptiedByUser, let snapshot = latestNonEmptySnapshot() else { return false }
+        guard count == 0, !emptiedByUser, let snapshot = latestNonEmptySnapshot() else { return .notNeeded }
 
         let file = self.snapshot(in: snapshot.url)
-        CatalogImportService.merge(snapshot.projects, folders: file?.folders ?? [], into: context)
+        // Not saved (CatalogSave has said so): nothing else changes, and launch
+        // does not say it restored (review 21 Dec). No sample repos either, or
+        // the next launch would see a shelf and never restore.
+        guard CatalogImportService.merge(snapshot.projects, folders: file?.folders ?? [], into: context) > 0
+        else { return .failed }
         if let file {
             _ = myReposRestorer(file.myRepos ?? [], context)
             SidebarLayout.applyIfPresent(file)
@@ -430,7 +436,16 @@ enum CatalogBackupService {
         #if DEBUG
         print("[reshelf] Catalog was empty — restored \(snapshot.projects.count) repos from \(snapshot.url.lastPathComponent)")
         #endif
-        return true
+        return .restored
+    }
+
+    /// What launch did with an empty catalog.
+    enum EmptyCatalogRestore {
+        /// Not empty, emptied on purpose, or no backup with repos: sample repos may go in.
+        case notNeeded
+        case restored
+        /// A backup was there but could not be saved into the catalog.
+        case failed
     }
 
     /// Restores a chosen snapshot: adds the projects the catalog is missing
@@ -453,7 +468,9 @@ enum CatalogBackupService {
                                                   puttingBackChanges: puttingBackChanges, into: context,
                                                   backupReason: "Before restoring the backup from \(snapshotDate)",
                                                   foldersWereRecorded: recorded)
-        if result.backupFailed { return result }
+        // A failed backup or save changes nothing more: My Repos and the
+        // sidebar order stay as they are (review 21 Dec).
+        if result.backupFailed || result.saveFailed { return result }
         let back = myReposRestorer(myRepos, context)
         result.myRepos = back.repos
         result.myRepoFits = back.fits

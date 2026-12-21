@@ -94,14 +94,21 @@ struct ProjectListView: View {
     @AppStorage(ListFilter.languageKey) private var listLanguage = ""
     @AppStorage(ListFilter.uiOnlyKey) private var listUIOnly = false
 
-    /// Bumped when the metadata store was read again, so the list redraws.
-    @State private var factsVersion = 0
+    /// The last list worked out (`currentList`).
+    @State private var listMemo = CatalogMemo<ListKey, ListOutcome>()
+    /// Tags picked after the sidebar's tag, each narrowing the list further
+    /// (Kika, 21 Dec). Cleared when the sidebar changes.
+    @State private var narrowingTags: [TagNarrowing.Tag] = []
+    /// Set when the first tag's x hands the sidebar to the next picked tag:
+    /// that sidebar change keeps these instead of clearing them.
+    @State private var carriedNarrowing: [TagNarrowing.Tag]?
+    /// The picked tag's spelling (`tagName(for:)`).
+    @State private var tagNameMemo = CatalogMemo<TagNameKey, String>()
 
-    /// The GitHub metadata the Language filter reads (`factsVersion` ties the
-    /// redraw to a reload).
+    /// The GitHub metadata the Language filter reads: reloaded only after the
+    /// store was written (the list's key holds `metadataRevision`).
     private var factsForList: [String: RepoFacts] {
-        _ = factsVersion
-        return ProjectFitsRunner.facts()
+        ProjectFitsRunner.facts()
     }
 
     private var listFilter: Binding<ListFilter> {
@@ -121,15 +128,13 @@ struct ProjectListView: View {
     }
 
     var body: some View {
-        // Filter + sort once per body pass. These used to be computed properties
-        // read from the footer and from every batch row's context menu, which
-        // re-sorted the whole catalog per row (multi-second hangs at ~950 repos).
-        let fits = fitsModel
-        let facts = factsForList
+        // Filter + sort once per change, not once per click (`currentList`).
+        let list = currentList
+        let fits = list.fits
         let filter = listFilter.wrappedValue
         // The list before the Language filter: its languages fill the menu.
-        let unfiltered = fits.map { fitsSortOrder.sorted($0.projects) } ?? sidebarAndSearchProjects
-        let filtered = filter.evaluate(unfiltered, facts: facts)
+        let unfiltered = list.unfiltered
+        let filtered = list.filtered
         let visibleProjects = filtered.visible
         let batchProjects = batchSelection.isEmpty
             ? []
@@ -204,6 +209,14 @@ struct ProjectListView: View {
                 }
             }
 
+            if fits == nil, let tagKey = sidebarSelection?.tagName {
+                TagNarrowBar(picked: [TagNarrowing.Tag(key: tagKey, name: tagName(for: tagKey))] + narrowingTags,
+                             suggestions: list.tagSuggestions,
+                             onAdd: { narrowingTags.append($0) },
+                             onRemove: removeTag,
+                             onReset: resetTags)
+            }
+
             if let statusNotice {
                 HStack {
                     Text(statusNotice)
@@ -214,8 +227,9 @@ struct ProjectListView: View {
                         .font(.system(size: 10))
                         .buttonStyle(.borderless)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                // On the rows' 16 pt edge (spacing pass, 20 Dec: it sat at 12).
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
                 .background(Color.primary.opacity(0.04))
             }
 
@@ -317,7 +331,7 @@ struct ProjectListView: View {
                     // scroll view used to keep its offset, so a short list
                     // opened deep inside the last long one (the blank, slow
                     // page, Kika 21 Nov).
-                    .id("\(String(describing: sidebarSelection))|\(debouncedSearchText)|\(filter.title)")
+                    .id("\(String(describing: sidebarSelection))|\(narrowingTags.map(\.key))|\(debouncedSearchText)|\(filter.title)")
                 }
             }
 
@@ -371,16 +385,14 @@ struct ProjectListView: View {
         }
         .onChange(of: sidebarSelection) { _, _ in
             clearBatchSelection()
-        }
-        .onChange(of: appRefreshStore.catalogRevision) { _, _ in
-            // A capture's GitHub metadata (its language) lands after the save,
-            // then the refresh bus fires: reload, and redraw with it.
-            _ = ProjectFitsRunner.facts(reload: true)
-            factsVersion += 1
+            narrowingTags = carriedNarrowing ?? []
+            carriedNarrowing = nil
         }
         // Rows the Language filter hides must not stay in a batch.
         .onChange(of: listLanguage) { _, _ in clearBatchSelection() }
         .onChange(of: listUIOnly) { _, _ in clearBatchSelection() }
+        // A tag added or taken off the bar hides or shows rows too (review 21 Dec).
+        .onChange(of: narrowingTags) { _, _ in clearBatchSelection() }
         .modifier(CatalogEventHandlers(
             onCheckCloneUpdates: { checkAllClonesForUpdates() },
             onPullCloneUpdates: { pullFlaggedClones() },
@@ -772,7 +784,8 @@ struct ProjectListView: View {
             return
         }
         for project in moving { project.status = shelf }
-        CatalogSave.save(modelContext)
+        // Not saved: back as on disk, and no "Moved" line (review 21 Dec).
+        guard saveOrRollBack() else { return }
         statusNotice = "Moved \(moving.count) \(noun) to \(shelf.displayName). A backup was saved."
         clearBatchSelection()
     }
@@ -781,7 +794,7 @@ struct ProjectListView: View {
         let changing = projects.filter { $0.likesUI != on }
         guard !changing.isEmpty else { return }
         for project in changing { project.likesUI = on }
-        CatalogSave.save(modelContext, "the UI mark")
+        guard saveOrRollBack() else { return }
         if projects.count > 1 {
             statusNotice = on ? "Marked UI on \(changing.count) repos." : "Took the UI mark off \(changing.count) repos."
         }
@@ -795,11 +808,11 @@ struct ProjectListView: View {
         } else {
             project.usedIn.removeAll { $0.caseInsensitiveCompare(repoName) == .orderedSame }
         }
-        CatalogSave.save(modelContext, "Reshelfed in \(repoName)")
+        _ = saveOrRollBack()
     }
 
     private func assign(_ projects: [ToolProject], to folder: CatalogFolder?) {
-        CatalogFolderService.assign(projects, to: folder, in: modelContext)
+        guard CatalogFolderService.assign(projects, to: folder, in: modelContext) else { return }
         let what = projects.count == 1 ? projects[0].name : "\(projects.count) repos"
         statusNotice = folder == nil
             ? "Removed \(what) from its folder."
@@ -1307,8 +1320,64 @@ struct ProjectListView: View {
 
     /// What the list shows: sidebar, search (or a fits list), then the Language filter.
     private var filteredProjects: [ToolProject] {
-        let base = fitsModel.map { fitsSortOrder.sorted($0.projects) } ?? sidebarAndSearchProjects
-        return listFilter.wrappedValue.apply(base, facts: factsForList)
+        currentList.filtered.visible
+    }
+
+    /// Everything the list is worked out from. A click, Up or Down, a batch
+    /// pick or a clone check changes none of it, so they reuse the last list
+    /// (speed fix, 20 Dec: each click sorted all 1,155 repos again). Every
+    /// change to a repo is a save, which `stamp` sees.
+    private struct ListKey: Equatable {
+        let stamp: CatalogStamp
+        let sidebar: ShelfSelection?
+        let search: String
+        let sort: CatalogSort
+        let fitsSort: String
+        let filter: ListFilter
+        let fitSettings: FitSettings
+        /// `ProjectFitsRunner.metadataRevision`: the GitHub facts changed.
+        let factsVersion: Int
+        /// Tags picked after the sidebar's tag.
+        let narrowing: [String]
+        /// Saved fits and her repos: a fits list is worked out from them.
+        let fitRows: Int
+        let myRepoRows: Int
+    }
+
+    /// The list as last worked out: a fits list or the catalog, sorted, and
+    /// what the Language filter lets through.
+    private struct ListOutcome {
+        let fits: FitsListModel?
+        let unfiltered: [ToolProject]
+        let filtered: ListFilter.Outcome
+        /// What the tag bar offers next (a tag list only).
+        let tagSuggestions: [TagNarrowing.Suggestion]
+    }
+
+    private var currentList: ListOutcome {
+        let filter = listFilter.wrappedValue
+        let key = ListKey(
+            // A clone change (bus bump) works the list out once; the GitHub
+            // facts are read again only when the store was written (review 21 Dec).
+            stamp: CatalogStamp(saves: CatalogSave.revision, rows: allProjects.count,
+                                refresh: appRefreshStore.catalogRevision),
+            sidebar: sidebarSelection, search: debouncedSearchText, sort: catalogSort,
+            fitsSort: fitsSortOrderRaw, filter: filter, fitSettings: mainFitSettings,
+            factsVersion: ProjectFitsRunner.metadataRevision, narrowing: narrowingTags.map(\.key),
+            fitRows: repoFits.count, myRepoRows: myRepos.count)
+        return listMemo.value(for: key) {
+            let fits = fitsModel
+            let unfiltered = fits.map { fitsSortOrder.sorted($0.projects) } ?? sidebarAndSearchProjects
+            let filtered = filter.evaluate(unfiltered, facts: factsForList)
+            var suggestions: [TagNarrowing.Suggestion] = []
+            if fits == nil, let tagKey = sidebarSelection?.tagName {
+                suggestions = TagNarrowing.suggestions(filtered.visible.map(\.tags),
+                                                       picked: [tagKey] + narrowingTags.map(\.key),
+                                                       isUseful: SidebarTagRanking.isUseful)
+            }
+            return ListOutcome(fits: fits, unfiltered: unfiltered, filtered: filtered,
+                               tagSuggestions: suggestions)
+        }
     }
 
     private var sidebarAndSearchProjects: [ToolProject] {
@@ -1398,13 +1467,51 @@ struct ProjectListView: View {
             return folder.name
         }
         if let tag = sidebarSelection?.tagName {
-            // The selection holds the spelling-free key ("menubar"); show a
-            // real spelling from the shelf ("menu-bar").
-            let shown = allProjects.lazy.flatMap(\.tags)
-                .first { SidebarTagRanking.key(for: $0) == tag } ?? tag
-            return "#\(shown.lowercased())"
+            return "#\(tagName(for: tag))"
         }
         return "All Repos"
+    }
+
+    /// A tag key in its most used spelling on the shelf, as the sidebar shows
+    /// it: the selection holds the spelling-free key ("menubar"), the title
+    /// shows "menu-bar". Worked out once per change, not on every click
+    /// (review 21 Dec: it walked the shelf's tags twice per redraw).
+    private func tagName(for key: String) -> String {
+        let memoKey = TagNameKey(saves: CatalogSave.revision, rows: allProjects.count, key: key)
+        return tagNameMemo.value(for: memoKey) {
+            SidebarTagRanking.tag(forKey: key, in: allProjects)?.name ?? key
+        }
+    }
+
+    private struct TagNameKey: Equatable {
+        let saves: Int
+        let rows: Int
+        let key: String
+    }
+
+    /// A picked tag's x: the others stay. The sidebar's own tag hands its
+    /// place to the next picked one; the last one goes back to All Repos.
+    private func removeTag(_ tag: TagNarrowing.Tag) {
+        if let index = narrowingTags.firstIndex(of: tag) {
+            narrowingTags.remove(at: index)
+            return
+        }
+        guard let next = narrowingTags.first else {
+            resetTags()
+            return
+        }
+        // Set before the sidebar changes, so no pass sees the next tag twice
+        // (review 21 Dec: a duplicate chip for one frame, the list worked out twice).
+        let rest = Array(narrowingTags.dropFirst())
+        narrowingTags = rest
+        carriedNarrowing = rest
+        sidebarSelection = .tag(next.key)
+    }
+
+    /// Reset: no tags, back to All Repos.
+    private func resetTags() {
+        narrowingTags = []
+        sidebarSelection = .builtin(.allProjects)
     }
 
     private func applySidebarFilter(_ projects: [ToolProject]) -> [ToolProject] {
@@ -1412,7 +1519,9 @@ struct ProjectListView: View {
             return projects.filter { $0.folderID == id }
         }
         if let tag = sidebarSelection?.tagName {
-            return projects.filter { $0.tags.contains { SidebarTagRanking.key(for: $0) == tag } }
+            // Every picked tag: the sidebar's, then the ones the bar added.
+            let picked = [tag] + narrowingTags.map(\.key)
+            return projects.filter { TagNarrowing.keeps($0.tags, picked: picked) }
         }
         guard let item = sidebarSelection?.builtinItem, item.isCatalogFilter else { return projects }
         return projects.filter { item.matchesCatalogFilter($0) }
@@ -1459,6 +1568,10 @@ struct ProjectListView: View {
         if sidebarSelection?.folderID != nil {
             return "This folder is empty"
         }
+        // A tag whose last repo lost it (Remove Tag) is not an empty shelf (review 21 Dec).
+        if let tag = sidebarSelection?.tagName {
+            return narrowingTags.isEmpty ? "No repos tagged #\(tagName(for: tag))" : "No repos with all these tags"
+        }
         return "Your shelf is empty"
     }
 
@@ -1472,6 +1585,9 @@ struct ProjectListView: View {
         }
         if sidebarSelection?.folderID != nil {
             return "Nothing is in this folder yet. Right-click a repo and pick Folder."
+        }
+        if sidebarSelection?.tagName != nil {
+            return "Take a tag off with its x, or press Reset."
         }
         return "Capture a GitHub repo to start building your personal open-source shelf."
     }
@@ -1633,7 +1749,9 @@ struct ProjectRowView: View, Equatable {
         if likesUI {
             Image(systemName: ReshelfMarks.uiSymbol)
                 .font(.system(size: 11))
-                .foregroundStyle(ReshelfMarks.uiTint)
+                // Gray in the row: its shape says it (Kika's pick, 60/30/10
+                // pass, 20 Dec). The right-click menu keeps its colored icon.
+                .foregroundStyle(.secondary)
                 .help("UI: you like its look")
         } else {
             Color.clear.frame(height: 1)
@@ -1897,5 +2015,68 @@ final class KeyStepFrames {
     func shows(_ id: UUID) -> Bool {
         guard let selected, selected.id == id, viewport > 0 else { return false }
         return selected.frame.minY >= 0 && selected.frame.maxY <= viewport
+    }
+}
+
+/// Under a tag list's title (Kika, 21 Dec): the picked tags, each with an x;
+/// then the tags most common among the repos shown, a click each to keep only
+/// the repos that also have it; then Reset.
+private struct TagNarrowBar: View {
+    let picked: [TagNarrowing.Tag]
+    let suggestions: [TagNarrowing.Suggestion]
+    let onAdd: (TagNarrowing.Tag) -> Void
+    let onRemove: (TagNarrowing.Tag) -> Void
+    let onReset: () -> Void
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(picked, id: \.key) { tag in
+                Button { onRemove(tag) } label: {
+                    HStack(spacing: 4) {
+                        Text("#\(tag.name)")
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .semibold))
+                    }
+                    .font(.system(size: 11))
+                    // The picked look of the sidebar's rows.
+                    .foregroundStyle(ShelfTheme.selectedLabel)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(ShelfTheme.accent.opacity(0.18)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Remove #\(tag.name)")
+                .accessibilityLabel("Remove tag \(tag.name)")
+            }
+            ForEach(suggestions, id: \.tag.key) { suggestion in
+                Button { onAdd(suggestion.tag) } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 8, weight: .semibold))
+                        Text(suggestion.tag.name)
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    // The same chip as the tags in the details panel.
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Keep only the \(suggestion.count) repos here also tagged #\(suggestion.tag.name)")
+            }
+            Button("Reset", action: onReset)
+                .buttonStyle(.plain)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 3)
+                .help("Clear the tags and show all repos")
+        }
+        // On the rows' 16 pt edge, 8 above and below (the spacing pass).
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

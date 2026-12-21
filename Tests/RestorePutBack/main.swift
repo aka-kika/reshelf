@@ -111,14 +111,14 @@ func run() throws {
     let ctx2 = try makeContext()
     CatalogBackupService.clearEmptiedByUser()
     check("empty catalog at launch restores the newest backup",
-          CatalogBackupService.restoreIfCatalogEmpty(context: ctx2) && !all(ctx2).isEmpty)
+          CatalogBackupService.restoreIfCatalogEmpty(context: ctx2) == .restored && !all(ctx2).isEmpty)
     let ctx3 = try makeContext()
     CatalogBackupService.noteProjectCount(old: 0, new: 0)
     check("launch with 0 rows does not count as emptied", !CatalogBackupService.emptiedByUser)
     CatalogBackupService.noteProjectCount(old: 3, new: 0)
     check("deleting the last repo is remembered", CatalogBackupService.emptiedByUser)
     check("an emptied shelf is not refilled from a backup",
-          !CatalogBackupService.restoreIfCatalogEmpty(context: ctx3) && all(ctx3).isEmpty)
+          CatalogBackupService.restoreIfCatalogEmpty(context: ctx3) == .notNeeded && all(ctx3).isEmpty)
     CatalogBackupService.noteProjectCount(old: 0, new: 1)
     check("adding a repo clears it", !CatalogBackupService.emptiedByUser)
     CatalogBackupService.clearEmptiedByUser()

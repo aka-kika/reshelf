@@ -4,19 +4,15 @@ struct RepositoryIngestionResult: Equatable {
     let repository: RepositoryRecord
     let metadata: RepositoryMetadataRecord
     let cloneState: CloneStateRecord
-    let ingestionJob: IngestionJobRecord
 }
 
 enum RepositoryIngestionError: LocalizedError {
     case invalidGitHubURL
-    case cancelled
 
     var errorDescription: String? {
         switch self {
         case .invalidGitHubURL:
             "Not a valid GitHub repo link."
-        case .cancelled:
-            "Ingestion was cancelled."
         }
     }
 }
@@ -24,8 +20,7 @@ enum RepositoryIngestionError: LocalizedError {
 enum RepositoryIngestionService {
     static func ingestMetadata(githubURL rawURL: String,
                                prefetched: GitHubRepoInfo? = nil,
-                               database: IntelligenceDatabase = .shared,
-                               jobID: String? = nil) async throws -> RepositoryIngestionResult {
+                               database: IntelligenceDatabase = .shared) async throws -> RepositoryIngestionResult {
         guard let parsedURL = GitHubRepositoryURL.parse(rawURL) else {
             throw RepositoryIngestionError.invalidGitHubURL
         }
@@ -36,19 +31,6 @@ enum RepositoryIngestionService {
         let existingRepository = try database.fetchRepository(fullName: parsedURL.fullName)
         let repositoryID = existingRepository?.id ?? UUID().uuidString
         let existingCloneState = try database.fetchCloneState(repositoryID: repositoryID)
-
-        var job = IngestionJobRecord(
-            id: jobID ?? UUID().uuidString,
-            repositoryID: repositoryID,
-            type: "fetch_github_metadata",
-            status: "running",
-            priority: 0,
-            progress: 0.1,
-            error: nil,
-            createdAt: now,
-            startedAt: now,
-            completedAt: nil
-        )
 
         let initialRepository = RepositoryRecord(
             id: repositoryID,
@@ -80,12 +62,9 @@ enum RepositoryIngestionService {
             lastError: nil
         )
 
-        try database.upsert(repository: initialRepository,
-                            cloneState: initialCloneState,
-                            ingestionJob: job)
-        if try database.isIngestionJobCancelled(id: job.id) {
-            throw RepositoryIngestionError.cancelled
-        }
+        // No fetch log any more (ingestion_jobs): nothing read it, and it
+        // grew by one row per capture, import and refresh (review 21 Dec).
+        try database.upsert(repository: initialRepository, cloneState: initialCloneState)
 
         do {
             let info: GitHubRepoInfo
@@ -95,9 +74,6 @@ enum RepositoryIngestionService {
                 info = try await QuickCaptureService.fetchRepoInfo(githubURL: parsedURL.canonicalURL)
             }
             let completedAt = IntelligenceDatabase.iso8601String()
-            if try database.isIngestionJobCancelled(id: job.id) {
-                throw RepositoryIngestionError.cancelled
-            }
 
             let canonicalURL = info.htmlUrl.flatMap(GitHubRepositoryURL.parse)
             let canonicalFullName = info.fullName.flatMap(GitHubRepositoryURL.parseFullName)
@@ -162,30 +138,13 @@ enum RepositoryIngestionService {
                 lastError: nil
             )
 
-            job.status = "completed"
-            job.progress = 1
-            job.completedAt = completedAt
-
             try database.upsert(repository: repository,
                                 metadata: metadata,
-                                cloneState: cloneState,
-                                ingestionJob: job)
+                                cloneState: cloneState)
 
             return RepositoryIngestionResult(repository: repository,
                                              metadata: metadata,
-                                             cloneState: cloneState,
-                                             ingestionJob: job)
-        } catch {
-            if (try? database.isIngestionJobCancelled(id: job.id)) == true {
-                throw error
-            }
-
-            job.status = "failed"
-            job.progress = 1
-            job.error = error.localizedDescription
-            job.completedAt = IntelligenceDatabase.iso8601String()
-            try? database.upsert(ingestionJob: job)
-            throw error
+                                             cloneState: cloneState)
         }
     }
 

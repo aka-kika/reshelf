@@ -269,10 +269,28 @@ enum CatalogCloneService {
     /// after its own origin. Anything else under the root is not ours.
     /// Half-written clones are skipped too (`isFinishedCheckout`).
     static func scanCloneIndex(root: URL) -> [String: URL] {
-        if stampsLegacyMarkers(in: root) {
-            _ = stampLegacyCloneMarkers(root: root)
+        // One pass: the default folder's unmarked layout clones are stamped
+        // as they are read (review 21 Dec: a stamping pass, then a reading
+        // pass, read every clone's .git/config twice).
+        scanCloneIndex(root: root, stampingUnmarked: stampsLegacyMarkers(in: root))
+    }
+
+    /// Tests name the stamping themselves: it only ever runs in the real
+    /// default folder, which a test must not touch.
+    static func scanCloneIndex(root: URL, stampingUnmarked: Bool) -> [String: URL] {
+        readCloneIndex(root: root, stampingUnmarked: stampingUnmarked)
+    }
+
+    /// Launch: the first scan starts off the main thread, so the window's
+    /// first draw usually finds the index ready. The lock makes a draw that
+    /// asks first wait for this scan, never run a second one.
+    static func warmCloneIndex() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            cloneIndexLock.lock()
+            defer { cloneIndexLock.unlock() }
+            guard cloneIndexCache == nil else { return }
+            cloneIndexCache = scanCloneIndex(root: CloneLocation.rootURL)
         }
-        return readCloneIndex(root: root)
     }
 
     /// The clones in a folder the user just left, counted without writing
@@ -282,7 +300,8 @@ enum CatalogCloneService {
         readCloneIndex(root: root, unmarkedLayoutClones: CloneLocation.sameFolder(root, CloneLocation.defaultRootURL)).count
     }
 
-    private static func readCloneIndex(root: URL, unmarkedLayoutClones: Bool = false) -> [String: URL] {
+    private static func readCloneIndex(root: URL, unmarkedLayoutClones: Bool = false,
+                                       stampingUnmarked: Bool = false) -> [String: URL] {
         var index: [String: URL] = [:]
         let fm = FileManager.default
         guard let categoryDirs = try? fm.contentsOfDirectory(
@@ -291,11 +310,17 @@ enum CatalogCloneService {
             guard let entries = try? fm.contentsOfDirectory(
                 at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
             for entry in entries {
-                guard unmarkedLayoutClones || hasCloneMarker(entry),
+                let marked = hasCloneMarker(entry)
+                guard marked || unmarkedLayoutClones || stampingUnmarked,
                       fm.fileExists(atPath: entry.appendingPathComponent(".git").path),
                       let slug = originSlug(fromConfigAt: entry),
                       isLayoutFolderName(entry.lastPathComponent, forSlug: slug),
                       isFinishedCheckout(entry) else { continue }
+                if !marked, stampingUnmarked {
+                    writeCloneMarker(at: entry)
+                    // A folder the marker could not be written to stays out, as before.
+                    guard unmarkedLayoutClones || hasCloneMarker(entry) else { continue }
+                }
                 if index[slug] == nil { index[slug] = entry }
             }
         }
@@ -454,7 +479,11 @@ enum CatalogCloneService {
     /// sits in (even after the repo is recategorized), and stays fast when called
     /// per row during list rendering.
     static func existingClone(for project: ToolProject) -> URL? {
-        guard let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: project.githubURL) else { return nil }
+        existingClone(githubURL: project.githubURL)
+    }
+
+    static func existingClone(githubURL: String) -> URL? {
+        guard let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: githubURL) else { return nil }
         let slug = "\(owner)/\(repo)".lowercased()
         guard let cached = cloneIndex()[slug] else { return nil }
         // Self-heal: if the user deleted the folder in Finder, the cached entry is
@@ -476,9 +505,13 @@ enum CatalogCloneService {
     /// candidate under its category subfolder (`<category>/<repo>`, then
     /// `<category>/<owner>-<repo>`).
     static func destination(for project: ToolProject) -> URL? {
-        if let existing = existingClone(for: project) { return existing }
-        guard let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: project.githubURL) else { return nil }
-        let candidates = candidatePaths(owner: owner, repo: repo, category: categoryFolderName(for: project))
+        destination(githubURL: project.githubURL, category: project.category)
+    }
+
+    static func destination(githubURL: String, category: String) -> URL? {
+        if let existing = existingClone(githubURL: githubURL) { return existing }
+        guard let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: githubURL) else { return nil }
+        let candidates = candidatePaths(owner: owner, repo: repo, category: folderName(forCategory: category))
         let fm = FileManager.default
         for path in candidates {
             if originMatches(path, owner: owner, repo: repo) {
@@ -583,16 +616,22 @@ enum CatalogCloneService {
     /// main-actor writes. Git itself still runs off-main inside GitClient.
     @MainActor
     static func clone(_ project: ToolProject) async throws -> URL {
-        if let existing = existingClone(for: project) { return existing }
+        // The row can be deleted during the rescan or while git runs, and
+        // reading a deleted model can be a fatal SwiftData error: only these
+        // copies are read from here on (review 21 Dec). The clone still lands.
+        let githubURL = project.githubURL
+        let category = project.category
+        let projectID = project.id
+        if let existing = existingClone(githubURL: githubURL) { return existing }
         // The index only self-heals stale HITS (folder deleted behind its back),
         // not stale MISSES (clone appeared behind its back). Before concluding a
         // network clone is needed, rescan once — otherwise a repo that's already
         // on disk shows un-cloned, and cloning it again errors or duplicates.
         // Off the main thread; the badges keep the old index meanwhile.
         await refreshCloneIndex()
-        if let existing = existingClone(for: project) { return existing }
-        guard let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: project.githubURL),
-              let dest = destination(for: project) else {
+        if let existing = existingClone(githubURL: githubURL) { return existing }
+        guard let (owner, repo) = GitHubRepositoryURL.ownerAndRepo(from: githubURL),
+              let dest = destination(githubURL: githubURL, category: category) else {
             throw CloneError.invalidURL
         }
         let fm = FileManager.default
@@ -600,7 +639,6 @@ enum CatalogCloneService {
         // the same repo while the first runs would see the first one's
         // half-written folder below and trash it.
         let slug = "\(owner)/\(repo)".lowercased()
-        let projectID = project.id // the row can be deleted during the clone
         guard !clonesInProgress.contains(slug) else { throw CloneError.alreadyCloning }
         clonesInProgress.insert(slug)
         defer { clonesInProgress.remove(slug) }
@@ -724,6 +762,7 @@ enum CatalogCloneService {
 
     @MainActor
     private static func freshUpdateStatus(for project: ToolProject) async -> UpdateStatus {
+        let id = project.id
         guard let dir = existingClone(for: project) else { return .error("Not cloned.") }
         let git = GitClient()
         do {
@@ -733,10 +772,22 @@ enum CatalogCloneService {
             guard let local, let remote else { return .error("Couldn't read commits.") }
             if local == remote { return .upToDate }
             // A clone with its own commits on top of upstream's tip is not behind.
-            return await git.headContains(remote, repositoryURL: dir) ? .upToDate : .updatesAvailable
+            if await git.headContains(remote, repositoryURL: dir) { return .upToDate }
+            // The two commits "what changed" lists between (UpstreamChanges).
+            knownUpdateTips[id] = (local, remote)
+            return .updatesAvailable
         } catch {
             return .error(error.localizedDescription)
         }
+    }
+
+    /// The clone's commit and upstream's tip, for each repo found behind this
+    /// session; gone once it is up to date or forgotten.
+    @MainActor private static var knownUpdateTips: [UUID: (local: String, remote: String)] = [:]
+
+    @MainActor
+    static func updateTips(for id: UUID) -> (local: String, remote: String)? {
+        knownUpdateTips[id]
     }
 
     /// The last update check per project, for this session only (in memory).
@@ -753,11 +804,13 @@ enum CatalogCloneService {
     @MainActor
     static func rememberUpdateStatus(_ status: UpdateStatus, for id: UUID) {
         if case .error = status { knownUpdateStatus[id] = nil } else { knownUpdateStatus[id] = status }
+        if status != .updatesAvailable { knownUpdateTips[id] = nil }
     }
 
     @MainActor
     static func forgetUpdateStatus(for id: UUID) {
         knownUpdateStatus[id] = nil
+        knownUpdateTips[id] = nil
     }
 
     /// Sync the clone to its upstream: the checked-out branch when upstream has

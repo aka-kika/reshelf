@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 /// Links a newly saved catalog project to the GRDB intelligence layer (metadata only — no clone).
 enum CatalogCaptureIntelligenceService {
@@ -25,6 +26,7 @@ enum CatalogCaptureIntelligenceService {
                 try IntelligenceDatabase.shared.initialize()
                 _ = try IntelligenceRepositoryBridge.createIntelligenceRepositoryIfNeeded(for: live)
                 _ = try await RepositoryIngestionService.ingestMetadata(githubURL: githubURL, prefetched: prefetched)
+                ProjectFitsRunner.metadataChanged()
                 guard LiveProject.fetch(projectID, in: context) != nil else { return }
                 AppRefreshBus.emit(.catalogStateUpdated)
             } catch {
@@ -32,6 +34,37 @@ enum CatalogCaptureIntelligenceService {
                 print("[reshelf] Catalog intelligence upsert failed: \(error)")
                 #endif
             }
+        }
+    }
+
+    /// Refresh Info and Pull: the GitHub info just read goes into the store
+    /// too, with no second request, and one bus bump for the lot.
+    @MainActor
+    /// `githubURL` is the link the info was read for: a repo whose link was
+    /// edited since is skipped, so one repo's info never lands on another.
+    static func recordRefreshed(_ refreshed: [(id: UUID, githubURL: String, info: GitHubRepoInfo)],
+                                in context: ModelContext) async {
+        guard !refreshed.isEmpty, (try? IntelligenceDatabase.shared.initialize()) != nil else { return }
+        var wrote = false
+        for (id, asked, info) in refreshed {
+            guard let live = LiveProject.fetch(id, in: context),
+                  GitHubRepositoryURL.dedupKey(for: live.githubURL) == GitHubRepositoryURL.dedupKey(for: asked)
+            else { continue }
+            let githubURL = asked.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !githubURL.isEmpty else { continue }
+            do {
+                _ = try IntelligenceRepositoryBridge.createIntelligenceRepositoryIfNeeded(for: live)
+                _ = try await RepositoryIngestionService.ingestMetadata(githubURL: githubURL, prefetched: info)
+                wrote = true
+            } catch {
+                #if DEBUG
+                print("[reshelf] Refreshed metadata not stored: \(error)")
+                #endif
+            }
+        }
+        if wrote {
+            ProjectFitsRunner.metadataChanged()
+            AppRefreshBus.emit(.catalogStateUpdated)
         }
     }
 }

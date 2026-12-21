@@ -122,8 +122,7 @@ final class IntelligenceDatabase {
 
     func upsert(repository: RepositoryRecord,
                 metadata: RepositoryMetadataRecord? = nil,
-                cloneState: CloneStateRecord? = nil,
-                ingestionJob: IngestionJobRecord? = nil) throws {
+                cloneState: CloneStateRecord? = nil) throws {
         try write { db in
             try repository.upsert(db)
             if let metadata {
@@ -132,15 +131,6 @@ final class IntelligenceDatabase {
             if let cloneState {
                 try cloneState.upsert(db)
             }
-            if let ingestionJob {
-                try ingestionJob.upsert(db)
-            }
-        }
-    }
-
-    func upsert(ingestionJob: IngestionJobRecord) throws {
-        try write { db in
-            try ingestionJob.upsert(db)
         }
     }
 
@@ -153,13 +143,6 @@ final class IntelligenceDatabase {
     func fetchCloneState(repositoryID: String) throws -> CloneStateRecord? {
         try read { db in
             try CloneStateRecord.fetchOne(db, key: repositoryID)
-        }
-    }
-
-    func isIngestionJobCancelled(id: String) throws -> Bool {
-        try read { db in
-            let job = try IngestionJobRecord.fetchOne(db, key: id)
-            return job?.status == "cancelled"
         }
     }
 
@@ -225,16 +208,11 @@ final class IntelligenceDatabase {
                     """)
             }
 
+            // The old fetch log: nothing reads it and nothing writes it any
+            // more (review 21 Dec). The table stays for schema safety; its
+            // rows go (one pass, then it is empty).
             if tables.contains("ingestion_jobs") {
-                try db.execute(sql: """
-                    UPDATE ingestion_jobs
-                    SET repository_id = NULL
-                    WHERE repository_id IS NOT NULL
-                    AND NOT EXISTS (
-                        SELECT 1 FROM repositories
-                        WHERE repositories.id = ingestion_jobs.repository_id
-                    )
-                    """)
+                try db.execute(sql: "DELETE FROM ingestion_jobs")
             }
         }
     }

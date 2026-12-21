@@ -411,7 +411,7 @@ struct SettingsView: View {
         case "Library": return GitLogomarkIcon.assetName
         case "Folders": return "folder"
         case "Categories": return "square.stack.3d.up"
-        case "Tags": return "tag"
+        case "Tags": return "number"
         default: return "circle"
         }
     }
@@ -1258,7 +1258,7 @@ struct GuideView: View {
                          title: "Cloned", text: "On disk. An orange dot means updates to pull.")
                 GuideRow(symbol: "exclamationmark.triangle", tint: nil,
                          title: "No clear license", text: LicenseGroup.noClearLicense.rule)
-                GuideRow(symbol: ReshelfMarks.uiSymbol, tint: ReshelfMarks.uiTint,
+                GuideRow(symbol: ReshelfMarks.uiSymbol, tint: nil,
                          title: "You like its look", text: "Marked for its UI. Agents study these first for design work.")
                 GuideRow(owlTitle: "Reshelfed", text: "Its code went into one of your projects, with a thank-you line.")
             }

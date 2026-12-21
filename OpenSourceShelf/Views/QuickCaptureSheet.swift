@@ -13,6 +13,7 @@ struct QuickCaptureSheet: View {
     @AppStorage(CaptureAssist.storageKey) private var captureAssistEnabled = true
     @AppStorage(CaptureAssist.autoGenerateKey) private var captureAutoGenerate = true
     @Query private var existingProjects: [ToolProject]
+    @State private var shelfKeys = CatalogMemo<CatalogStamp, [String: ToolProject]>()
 
     @State private var urlText: String = ""
     @State private var isFetching: Bool = false
@@ -279,7 +280,8 @@ struct QuickCaptureSheet: View {
                     if !stars.isEmpty {
                         Image(systemName: "star.fill")
                             .font(.system(size: 9))
-                            .foregroundStyle(.yellow)
+                            // Gray, as in the inspector (color pass, 20 Dec).
+                            .foregroundStyle(.secondary)
                         Text(stars)
                         dot
                     }
@@ -617,7 +619,14 @@ struct QuickCaptureSheet: View {
     private var duplicateProject: ToolProject? {
         let key = GitHubRepositoryURL.dedupKey(for: urlText)
         guard !key.isEmpty else { return nil }
-        return existingProjects.first { GitHubRepositoryURL.dedupKey(for: $0.githubURL) == key }
+        // The shelf's keys, worked out once per change (review 21 Dec: every
+        // key press parsed every repo's link, several times per redraw).
+        let stamp = CatalogStamp(saves: CatalogSave.revision, rows: existingProjects.count, refresh: 0)
+        let byKey = shelfKeys.value(for: stamp) {
+            Dictionary(existingProjects.map { (GitHubRepositoryURL.cachedDedupKey(for: $0.githubURL), $0) },
+                       uniquingKeysWith: { first, _ in first })
+        }
+        return byKey[key]
     }
 
     private func saveProject() {

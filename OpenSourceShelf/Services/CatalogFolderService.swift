@@ -22,18 +22,32 @@ enum CatalogFolderService {
     /// Returns nil for a blank name.
     @discardableResult
     static func create(name: String, in context: ModelContext) -> CatalogFolder? {
+        guard let (folder, isNew) = findOrInsert(name: name, in: context) else { return nil }
+        guard isNew else { return folder }
+        // Not saved (CatalogSave has said so): no folder, as on disk (review 21 Dec).
+        guard CatalogSave.save(context) else {
+            context.rollback()
+            return nil
+        }
+        return folder
+    }
+
+    /// The folder with this name (case ignored), or a new one inserted and not
+    /// saved yet, for a caller that saves it together with the rest of its
+    /// change (import: one save, so one rollback takes both back).
+    static func findOrInsert(name: String, in context: ModelContext) -> (folder: CatalogFolder, isNew: Bool)? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        if let existing = folders(in: context).first(where: {
+        let all = folders(in: context)
+        if let existing = all.first(where: {
             $0.name.compare(trimmed, options: .caseInsensitive) == .orderedSame
         }) {
-            return existing
+            return (existing, false)
         }
-        let next = (folders(in: context).map(\.sortIndex).max() ?? -1) + 1
+        let next = (all.map(\.sortIndex).max() ?? -1) + 1
         let folder = CatalogFolder(name: trimmed, sortIndex: next)
         context.insert(folder)
-        CatalogSave.save(context)
-        return folder
+        return (folder, true)
     }
 
     /// `false` when the name is blank or another folder already has it,
@@ -48,7 +62,9 @@ enum CatalogFolderService {
             return false
         }
         folder.name = trimmed
-        CatalogSave.save(context)
+        // Not saved: the old name comes back. Still `true`, so the caller does
+        // not add "That folder name is already used" to CatalogSave's alert.
+        if !CatalogSave.save(context) { context.rollback() }
         return true
     }
 
@@ -82,11 +98,17 @@ enum CatalogFolderService {
 
     /// Bulk assign — one save for the whole batch rather than one per project.
     /// Pass nil to remove the projects from whatever folder they're in.
-    static func assign(_ projects: [ToolProject], to folder: CatalogFolder?, in context: ModelContext) {
+    /// `false` when the save failed: the folders are put back as on disk.
+    @discardableResult
+    static func assign(_ projects: [ToolProject], to folder: CatalogFolder?, in context: ModelContext) -> Bool {
         for project in projects {
             project.folderID = folder?.id
         }
-        CatalogSave.save(context)
+        guard CatalogSave.save(context) else {
+            context.rollback()
+            return false
+        }
+        return true
     }
 
     static func projects(in folder: CatalogFolder, context: ModelContext) -> [ToolProject] {

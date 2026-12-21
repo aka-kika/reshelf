@@ -16,9 +16,11 @@ struct CatalogInspectorPane: View {
     var body: some View {
         Group {
             if let project = resolvedProject {
+                // One panel for every repo, not a new one per pick (speed fix
+                // 2, 20 Dec). InspectView keeps what it finds per repo, and the
+                // note section is still made fresh for each repo.
                 InspectView(project: project, whyItFits: whyItFits(for: project),
                             onDelete: { onSelectionChange(nil) })
-                    .id(project.id)
             } else {
                 EmptyInspectorView()
             }
