@@ -1,0 +1,35 @@
+<html><body>
+<h3>Added</h3>
+<ul>
+<li>Several tags at once. Pick a tag, and a bar under the list title offers the tags most common among those repos; each one you add keeps only the repos that have it too. Each picked tag has an x, and Reset goes back to All Repos.</li>
+<li>Add your own tags with the + after a repo's tags in the details panel; right-click a tag to remove it.</li>
+<li>What a Pull would bring: under "Updates available", the details panel lists the newest commits GitHub has and your clone does not, with a link to every change on GitHub.</li>
+<li>Tags in ⌘K: tags that match what you type show above the repos; pick one to open its list. Start with # to search tags only (`#swift`), and Return opens the best matching tag. "menu bar" finds `menu-bar`.</li>
+<li>The language GitHub gives a repo shows on the Metadata line ("★ 349 · Apache-2.0 · Swift").</li>
+</ul>
+<h3>Changed</h3>
+<ul>
+<li>Tags show # in the sidebar and in Settings, instead of a tag shape.</li>
+<li>No category on the Metadata line: it is the app's guess, not a fact about the repo. The list row still shows it.</li>
+<li>Stepping through clones with Up and Down is lighter: a clone you only pass over is no longer checked against GitHub.</li>
+<li>Even spacing in the details panel. Every heading has the same room under it, and every line between sections has the same room above and below it, in the same quiet line color as the columns. The message line over the list starts on the rows' edge.</li>
+<li>Fewer colors. The Cloned icon, the UI brush in the list and GitHub's star are gray; the blue, the sage heart and the coral box stay. The right-click menu keeps its colored icons.</li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+<li>A full disk no longer half-saves: moving several repos, the UI mark, Reshelfed, folders and My Repos go back to how they were when the save fails, with no "Moved" or "Added" line. Import and Restore change nothing else then (not My Repos, not the sidebar order), and an import's new folders are saved with its repos or not at all. A launch that cannot put the newest backup back adds no sample repos.</li>
+<li>Deleting a repo while it starts to clone can no longer crash the app; the clone still lands.</li>
+<li>A repo added under My Repos keeps its language even when Find Fits is stopped right away.</li>
+<li>Why I saved this stays marked as edited when it could not be saved, so leaving the box tries again.</li>
+<li>Stop on Find Fits shows no error: stopping while GitHub was still answering said "Couldn't reach GitHub: cancelled".</li>
+<li>Refresh Info and Pull update GitHub's language, topics and archived flag too, so the Metadata line, the Language filter and Fits see them.</li>
+<li>A GitHub link changed in Edit gets the new owner's icon and the new repo's GitHub info.</li>
+<li>Less waiting after a clone, a capture or a backup: a clone change no longer reads all of GitHub's info again (only a real write does), the clone folder is read once at launch and off the main thread, Quick Capture looks up duplicates in a table instead of reading every link per key press, a "Before…" backup no longer reads itself back, and the unused fetch log in the GitHub info store is no longer written (its old rows are cleared at launch).</li>
+<li>A tag list with no repos left says so ("No repos tagged #…") instead of "Your shelf is empty".</li>
+<li>Taking a tag off the bar no longer keeps rows you had picked with ⌘-click while they are hidden.</li>
+<li>A clone that fails while you look at another repo still shows why when you go back to it.</li>
+<li>A tag that cannot be saved is put back as it was, so the panel and the counts agree.</li>
+<li>Clicks and the sidebar are quicker on a big shelf. Picking a repo, Up and Down, and picking a sidebar row no longer sort the whole list and recount every shelf, folder and tag again; that happens only when the shelf changes. The details panel is no longer rebuilt for every repo you pick. On a test shelf of 1,155 repos the app does about half the work per click. Nothing on screen changes.</li>
+<li>The Edit window and the Remove question stay with the repo they were opened for, even if a link from another app picks a different repo while they are open.</li>
+</ul>
+</body></html>
