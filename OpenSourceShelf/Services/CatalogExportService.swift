@@ -152,48 +152,16 @@ struct CatalogProjectDTO: Codable {
     }
 
     /// Whether put-back would change the shelf, tags or notes. Folder membership
-    /// is compared by the caller, because it lives on another record.
+    /// is compared by the caller, because it lives on another record. A line
+    /// break around the saved-because note is no difference: older versions kept it.
     func putBackDiffers(from project: ToolProject) -> Bool {
         let shelf = ProjectStatus(rawValue: status) ?? project.status
         return shelf != project.status
             || tags != project.tags
             || notes != project.notes
-            || (personalNote.map { $0 != project.personalNote } ?? false)
+            || (personalNote.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) != project.whySaved } ?? false)
             || (likesUI.map { $0 != project.likesUI } ?? false)
             || (usedIn.map { $0 != project.usedIn } ?? false)
-    }
-
-    /// True when `apply(to:)` would change something the user can see, so a
-    /// restore can count (and touch) only the repos that really differ. Dates
-    /// compare to the whole second: the file stores no finer.
-    func differs(from project: ToolProject) -> Bool {
-        func sameDate(_ a: Date?, _ b: Date?) -> Bool {
-            switch (a, b) {
-            case (nil, nil): return true
-            case let (a?, b?): return Int(a.timeIntervalSince1970) == Int(b.timeIntervalSince1970)
-            default: return false
-            }
-        }
-        return name != project.name
-            || shortDescription != project.shortDescription
-            || longDescription != project.longDescription
-            || githubURL != project.githubURL
-            || websiteURL != project.websiteURL
-            || category != project.category
-            || (ProjectStatus(rawValue: status) ?? project.status) != project.status
-            || license != project.license
-            || stars != project.stars
-            || tags != project.tags
-            || useCases != project.useCases
-            || notes != project.notes
-            || (personalNote.map { $0 != project.personalNote } ?? false)
-            || isLocalFirst != project.isLocalFirst
-            || isSelfHosted != project.isSelfHosted
-            || (likesUI.map { $0 != project.likesUI } ?? false)
-            || (usedIn.map { !Set($0.map { $0.lowercased() }).isSubset(of: project.usedIn.map { $0.lowercased() }) } ?? false)
-            || !sameDate(addedDate, project.addedDate)
-            || !sameDate(lastCheckedDate, project.lastCheckedDate)
-            || (lastUpdatedDate.map { !sameDate($0, project.lastUpdatedDate) } ?? false)
     }
 }
 

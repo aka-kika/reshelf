@@ -144,6 +144,7 @@ struct QuickCaptureSheet: View {
                     .font(.system(size: 14, weight: .light))
                     .foregroundStyle(ShelfTheme.muted)
                 TextField("Paste a GitHub repo link", text: $urlText)
+                    .tint(ShelfTheme.textBoxTint)
                     .textFieldStyle(.plain)
                     .font(.system(size: 16))
                     .foregroundStyle(ShelfTheme.text)
@@ -211,11 +212,11 @@ struct QuickCaptureSheet: View {
                 .keyboardShortcut(.cancelAction)
             if duplicateProject != nil {
                 Button("Show in List") { openExisting() }
-                    .buttonStyle(.borderedProminent)
+                    .mainButton()
                     .keyboardShortcut(.defaultAction)
             } else {
                 Button("Save") { saveProject() }
-                    .buttonStyle(.borderedProminent)
+                    .mainButton()
                     .disabled(name.isEmpty || !isRepoLink)
                     // Return saves once a repo is fetched, so ⌘K → paste →
                     // Enter (fetch) → Enter (save) needs no mouse.
@@ -645,7 +646,7 @@ struct QuickCaptureSheet: View {
             tags: tagsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
             useCases: useCasesText.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
             notes: notes.trimmingCharacters(in: .whitespaces),
-            personalNote: personalNote.trimmingCharacters(in: .whitespaces),
+            personalNote: personalNote.trimmingCharacters(in: .whitespacesAndNewlines),
             lastUpdatedDate: lastUpdatedDate,
             isLocalFirst: isLocalFirst,
             isSelfHosted: isSelfHosted
@@ -688,6 +689,7 @@ private struct CaptureTextField: View {
 
     var body: some View {
         TextField(prompt, text: $text)
+            .tint(ShelfTheme.textBoxTint)
             .textFieldStyle(.plain)
             .font(.system(size: 12.5))
             .foregroundStyle(ShelfTheme.text)
@@ -706,6 +708,7 @@ private struct CaptureTextEditor: View {
 
     var body: some View {
         TextEditor(text: $text)
+            .tint(ShelfTheme.textBoxTint)
             .font(.system(size: 12.5))
             .foregroundStyle(ShelfTheme.text)
             .scrollContentBackground(.hidden)

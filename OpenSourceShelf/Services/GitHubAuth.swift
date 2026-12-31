@@ -134,7 +134,7 @@ enum GitHubAuth {
         authorize(&request)
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await GitHubRequests.session.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 return .failed("No response from GitHub.")
             }
@@ -156,5 +156,77 @@ enum GitHubAuth {
         } catch {
             return .failed(error.localizedDescription)
         }
+    }
+}
+
+/// Sends every request that can carry the token, and keeps GitHub's answers.
+///
+/// Never `URLSession.shared` for these: macOS's own cache saves each answer
+/// with its request, token included, in a plain file under ~/Library/Caches
+/// (found 31 Dec). The answers are kept here without the token. Asking again
+/// sends the saved answer's ETag; GitHub then says 304, "not changed", which
+/// does not count toward the hourly limit when a token is set.
+/// The idea is from gitdrive's GitHubClient (MIT).
+enum GitHubRequests {
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
+
+    /// The app's folder in ~/Library/Caches, where macOS keeps its own cache too.
+    static let cachesFolder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.kika.opensourceshelf", isDirectory: true)
+
+    /// Room for the whole shelf: in macOS's usual 20 MB a refresh of 1,300
+    /// repos pushed out its own answers, so each was downloaded again.
+    static func makeAnswers(in folder: URL) -> URLCache {
+        URLCache(memoryCapacity: 1_000_000, diskCapacity: 64_000_000, directory: folder)
+    }
+
+    private static let answers = makeAnswers(in: cachesFolder.appendingPathComponent("github", isDirectory: true))
+
+    static func data(for request: URLRequest, answers: URLCache? = nil) async throws -> (Data, URLResponse) {
+        let answers = answers ?? Self.answers
+        // What is written to disk: the request without the token.
+        var key = request
+        key.setValue(nil, forHTTPHeaderField: "Authorization")
+
+        // One answer is kept per link, and GitHub's ETag is the same for a
+        // README as JSON and as text: reuse only what came in the same format.
+        let format = request.value(forHTTPHeaderField: "Accept") ?? ""
+        var saved = answers.cachedResponse(for: key)
+        if saved?.userInfo?["format"] as? String != format { saved = nil }
+        var asked = request
+        if let etag = (saved?.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag") {
+            asked.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
+        let (data, response) = try await session.data(for: asked)
+        guard let http = response as? HTTPURLResponse else { return (data, response) }
+        if http.statusCode == 304, let saved { return (saved.data, saved.response) }
+        if http.statusCode == 200, http.value(forHTTPHeaderField: "ETag") != nil {
+            answers.storeCachedResponse(
+                CachedURLResponse(response: http, data: data, userInfo: ["format": format], storagePolicy: .allowed),
+                for: key)
+        }
+        return (data, response)
+    }
+
+    /// Builds up to 62 left the token in macOS's cache. Deletes that cache
+    /// once (pictures and GitHub answers, all of it downloadable again). Must
+    /// run before the first web request of the launch, which opens the files.
+    static func removeOldCache(in folder: URL = cachesFolder, defaults: UserDefaults = .standard) {
+        let doneKey = "reshelf.oldWebCacheRemoved"
+        guard !defaults.bool(forKey: doneKey) else { return }
+        let files = FileManager.default
+        var allGone = true
+        for name in ["Cache.db", "Cache.db-wal", "Cache.db-shm", "fsCachedData"] {
+            let path = folder.appendingPathComponent(name).path
+            try? files.removeItem(atPath: path)
+            if files.fileExists(atPath: path) { allGone = false }
+        }
+        // Not all gone: the next launch tries again.
+        if allGone { defaults.set(true, forKey: doneKey) }
     }
 }

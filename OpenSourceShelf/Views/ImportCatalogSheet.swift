@@ -55,7 +55,7 @@ struct ImportCatalogSheet: View {
                 Spacer()
                 if result == nil {
                     Button("Import") { runImport() }
-                        .buttonStyle(.borderedProminent)
+                        .mainButton()
                         .disabled(plan.map(\.isEmpty) ?? true)
                 }
             }

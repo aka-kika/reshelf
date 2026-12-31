@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import SwiftUI
 
 // A fake GitHub for the Find Fits run: the real QuickCaptureService pulls in
 // the whole capture path, and these tests must never touch the network.
@@ -51,4 +52,8 @@ enum QuickCaptureService {
 enum RepoInfoRefreshService {
     struct Result {}
     static func refresh(_ projects: [ToolProject], context: ModelContext) async -> Result { Result() }
+}
+
+extension View {
+    func mainButton() -> some View { self }
 }

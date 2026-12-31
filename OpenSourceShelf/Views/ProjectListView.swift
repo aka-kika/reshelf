@@ -58,8 +58,8 @@ struct ProjectListView: View {
     /// 494-row list rebuilds once per pause instead of once per character.
     /// Clearing skips the delay so escape-to-reset feels instant.
     @State private var debouncedSearchText: String = ""
-    /// Transient one-line status under the list header — clone progress, shelf
-    /// moves, failures.
+    /// One line in the list's foot (`ListStatusLine`): clone progress, shelf
+    /// moves, failures. It sat over the table and pushed it down (Kika, 31 Dec).
     @State private var statusNotice: String?
     @State private var pendingDeleteProject: ToolProject?
     /// Non-nil while the New Folder prompt is up; holds what goes into it.
@@ -182,6 +182,7 @@ struct ProjectListView: View {
                         HeaderFilterChip(text: filter.title,
                                          icon: (filter.language.isEmpty && !filter.license.isEmpty
                                                 ? ListColumn.license : .language).icon,
+                                         count: "\(visibleProjects.count.formatted()) of \(unfiltered.count.formatted())",
                                          hint: filterHint(filter)) {
                             listFilter.wrappedValue = ListFilter()
                         }
@@ -219,29 +220,6 @@ struct ProjectListView: View {
                              onAdd: { narrowingTags.append($0) },
                              onRemove: removeTag,
                              onReset: resetTags)
-            }
-
-            if let statusNotice {
-                HStack {
-                    Text(statusNotice)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Dismiss") { self.statusNotice = nil }
-                        .font(.system(size: 10))
-                        .buttonStyle(.borderless)
-                }
-                // On the rows' 16 pt edge (spacing pass, 20 Dec: it sat at 12).
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(Color.primary.opacity(0.04))
-            }
-
-            if let fits, !fitsRunner.isRunning(fits.repo.id), !visibleProjects.isEmpty,
-               let failure = fitsRunner.failure[fits.repo.id] {
-                FitsFailureBanner(repoName: fits.repo.displayName, failure: failure) {
-                    fitsRunner.clearFailure(fits.repo.id)
-                }
             }
 
             Group {
@@ -311,32 +289,7 @@ struct ProjectListView: View {
                 }
             }
 
-            ColumnHairline(inset: 16)
-            HStack {
-                Text(filter.isActive
-                     ? "\(visibleProjects.count) of \(unfiltered.count) · \(filter.title)"
-                     : fits?.footer ?? "\(visibleProjects.count.formatted()) repo\(visibleProjects.count == 1 ? "" : "s")")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .help(fits?.footer ?? "")
-                Spacer()
-                if !batchProjects.isEmpty {
-                    Text("\(batchProjects.count) selected")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Menu("Actions") {
-                        batchActionMenu(for: batchProjects)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    Button("Clear") { clearBatchSelection() }
-                        .font(.system(size: 11))
-                        .buttonStyle(.borderless)
-                }
-            }
-            .padding(.horizontal, 16)
-            .frame(height: ShelfLayout.columnFootHeight)
+            listFoot(fits: fits, isListEmpty: visibleProjects.isEmpty, batch: batchProjects)
         }
         .background(ShelfTheme.table)
         .modifier(ListPlacement(columnMinX: $columnMinX, pendingRevealID: $pendingRevealID,
@@ -757,7 +710,7 @@ struct ProjectListView: View {
                     get: { !projects.isEmpty && projects.allSatisfy { $0.status == shelf } },
                     set: { _ in moveToShelf(projects, shelf) })) {
                     Label { Text(shelf.displayName) } icon: {
-                        Image(nsImage: MenuIcon.image(shelf.sfSymbol, color: shelf.menuTint))
+                        Image(nsImage: MenuIcon.image(shelf.iconName, color: shelf.menuTint))
                     }
                 }
                 .help(projects.count == 1 ? shelf.displayName : "Move \(projects.count) to \(shelf.displayName)")
@@ -1044,7 +997,9 @@ struct ProjectListView: View {
                 let dest = try await CatalogCloneService.clone(project)
                 await MainActor.run {
                     cloningProjectIDs.remove(id)
-                    statusNotice = "Cloned \(name) to \(dest.path). \(licenseLine)"
+                    // "~/reshelf/repos/…": short enough for the foot's one line.
+                    let place = (dest.path as NSString).abbreviatingWithTildeInPath
+                    statusNotice = "Cloned \(name) to \(place). \(licenseLine)"
                 }
             } catch {
                 await MainActor.run {
@@ -1590,6 +1545,85 @@ struct ProjectListView: View {
         return catalogSort.sorted(bySearch)
     }
 
+    /// The foot: what just happened, and the batch's buttons. No count of the
+    /// repos: the sidebar has it beside each row (Kika, 31 Dec). Always one
+    /// line of `columnFootHeight`, also when empty, so nothing over it moves.
+    private func listFoot(fits: FitsListModel?, isListEmpty: Bool, batch: [ToolProject]) -> some View {
+        let failure = isListEmpty ? nil : fitsFailure(fits)
+        return VStack(spacing: 0) {
+            ColumnHairline(inset: 16)
+            HStack(spacing: 0) {
+                if batch.isEmpty {
+                    footMessage(fits: fits, failure: failure, notes: fits?.footer ?? "")
+                } else {
+                    // A narrow list keeps the batch's buttons: the message goes.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            footMessage(fits: fits, failure: failure, notes: fits?.footer ?? "")
+                                .frame(minWidth: 48, idealWidth: 48, maxWidth: .infinity, alignment: .leading)
+                            batchButtons(batch)
+                        }
+                        HStack(spacing: 12) { batchButtons(batch) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .frame(height: ShelfLayout.columnFootHeight)
+        }
+        // A run that fails now is the news, not an older message. Opening a
+        // list whose run failed before is not: it wiped a message she had not
+        // read yet (review 31 Dec).
+        .onChange(of: fitsRunner.failure) { before, now in
+            guard let id = fits?.repo.id, let failed = now[id], failed != before[id] else { return }
+            statusNotice = nil
+        }
+    }
+
+    /// `notes`: a fits list's own line (new, hidden, left out), when nothing
+    /// else has something to say.
+    @ViewBuilder
+    private func footMessage(fits: FitsListModel?, failure: String?, notes: String) -> some View {
+        if let statusNotice {
+            ListStatusLine(text: statusNotice) { self.statusNotice = nil }
+        } else if let fits, let failure {
+            ListStatusLine(text: failure, isWarning: true) { fitsRunner.clearFailure(fits.repo.id) }
+        } else if !notes.isEmpty {
+            Text(notes)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help(notes)
+        } else {
+            Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func batchButtons(_ batch: [ToolProject]) -> some View {
+        Text("\(batch.count) selected")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        Menu("Actions") {
+            batchActionMenu(for: batch)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        Button("Clear") { clearBatchSelection() }
+            .font(.system(size: 11))
+            .buttonStyle(.borderless)
+            .fixedSize()
+    }
+
+    /// Why the last run did not replace a fits list that is on screen (an
+    /// empty list says it in its own middle).
+    private func fitsFailure(_ fits: FitsListModel?) -> String? {
+        guard let fits, !fitsRunner.isRunning(fits.repo.id),
+              let failure = fitsRunner.failure[fits.repo.id] else { return nil }
+        return "Couldn't find new fits for \(fits.repo.displayName): \(failure) The saved list is unchanged."
+    }
+
     /// The list has repos, but none in the picked language (or with the UI mark).
     private func filteredOutEmptyState(_ filter: ListFilter) -> some View {
         VStack(spacing: 12) {
@@ -1858,8 +1892,9 @@ private struct CatalogTable<MenuContent: View>: View {
         }
     }
 
-    /// Icon and name, then the marks: the owl (Reshelfed), the brush (UI),
-    /// and a dot for a fit new since the run before. The description on hover.
+    /// Icon and name, then the marks: the owl (Reshelfed), the brush (UI), the
+    /// lines (she wrote why she saved it; her words on hover, 31 Dec), and a
+    /// dot for a fit new since the run before. The description on hover.
     private func nameCell(_ row: RepoRow) -> some View {
         HStack(spacing: 6) {
             RepoIcon(id: row.id, data: row.iconData, size: 18)
@@ -1880,6 +1915,13 @@ private struct CatalogTable<MenuContent: View>: View {
                     .foregroundStyle(.secondary)
                     .help("UI: you like its look")
             }
+            if !row.whySaved.isEmpty {
+                Image(systemName: ReshelfMarks.noteSymbol)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .help("Why you saved it: \(row.whySaved)")
+                    .accessibilityLabel("Has a note")
+            }
             if newFitIDs.contains(row.id) {
                 Circle()
                     .fill(ShelfTheme.accent.opacity(0.7))
@@ -1897,7 +1939,7 @@ private struct CatalogTable<MenuContent: View>: View {
         switch row.status {
         case .topShelf, .yardSale:
             let item: SidebarItem = row.status == .topShelf ? .topShelf : .yardSale
-            Image(systemName: row.status.sfSymbol)
+            Image(systemName: row.status.iconName)
                 .font(.system(size: 11))
                 .foregroundStyle(item.sidebarTint ?? .secondary)
                 .frame(maxWidth: .infinity)
@@ -2015,6 +2057,8 @@ struct RepoRow: Identifiable {
     /// Month and year: the whole date is in the inspector.
     let updated: String
     let likesUI: Bool
+    /// Her "Why I Saved This" note, trimmed; empty is no note.
+    let whySaved: String
     /// Where its code went: in a fits list only that repo, elsewhere all of them.
     let reshelfedIn: String
 
@@ -2035,8 +2079,56 @@ struct RepoRow: Identifiable {
         licenseRule = LicenseGroup.menuLine(for: project.license)
         updated = project.lastUpdatedDate.map { $0.formatted(.dateTime.month(.abbreviated).year()) } ?? ""
         likesUI = project.likesUI
+        whySaved = project.whySaved
         reshelfedIn = fitsRepoName.map { project.isUsed(in: $0) ? $0 : "" }
             ?? project.usedIn.joined(separator: ", ")
+    }
+}
+
+/// What just happened or is going on (a clone, a move, a check), in the
+/// list's foot. One line, cut at its end when there is no room;
+/// the whole of it shows on hover.
+private struct ListStatusLine: View {
+    let text: String
+    var isWarning = false
+    let onDismiss: () -> Void
+    @State private var isOverClose = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    /// Git's errors run over several lines: one line here, as they came on hover.
+    private var oneLine: String {
+        text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if isWarning {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+            }
+            Text(oneLine)
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(text)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(ShelfTheme.ink.opacity(
+                        ShelfTheme.iconAlpha(hovering: isOverClose, high: contrast == .increased)))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { inside in
+                withAnimation(.easeOut(duration: inside ? 0.12 : 0.22)) { isOverClose = inside }
+            }
+            .help("Dismiss")
+            .accessibilityLabel("Dismiss")
+        }
     }
 }
 
@@ -2073,6 +2165,8 @@ private struct HeaderFilterChip: View {
     let text: String
     /// The filter's column icon: Language, or License when only it is on.
     let icon: String
+    /// How many of the list's repos it shows, on hover.
+    let count: String
     /// Where the filter is changed.
     let hint: String
     let onClear: () -> Void
@@ -2097,7 +2191,7 @@ private struct HeaderFilterChip: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.06)))
-        .help("Showing \(text). \(hint)")
+        .help("Showing \(text): \(count). \(hint)")
     }
 }
 
@@ -2382,13 +2476,29 @@ final class ListTableHandle: NSObject, NSMenuDelegate {
     @MainActor
     fileprivate func takeArrowKey(_ event: NSEvent) {
         // Only when nothing has the keyboard: a field, a list or a button
-        // reached with Tab keeps its own arrows (review, 21 Dec).
+        // reached with Tab keeps its own arrows (review, 21 Dec). With Shift
+        // too: ⇧↓ did nothing in a list opened after launch (31 Dec).
         guard event.keyCode == 125 || event.keyCode == 126,
               event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                .subtracting([.function, .numericPad]).isEmpty,
+                .subtracting([.function, .numericPad, .shift]).isEmpty,
               let table = watchedTable, let window = table.window,
               event.window === window, window.attachedSheet == nil,
               window.firstResponder == nil || window.firstResponder === window
+        else { return }
+        window.makeFirstResponder(table)
+    }
+
+    /// A click on a row gives the table the keyboard, as in every Mac list:
+    /// the row turns blue and the arrows go on from it. In a list opened after
+    /// launch SwiftUI's rebuilt table picked the row and stayed gray (Kika's
+    /// yes, 31 Dec). Not for the column titles, which lie over the rows.
+    @MainActor
+    fileprivate func takeClick(_ event: NSEvent) {
+        guard let table = watchedTable, let window = table.window, event.window === window,
+              window.attachedSheet == nil,
+              table.visibleRect.contains(table.convert(event.locationInWindow, from: nil)),
+              (window.firstResponder as? NSView)?.isDescendant(of: table) != true,
+              window.contentView?.hitTest(event.locationInWindow)?.isDescendant(of: table) == true
         else { return }
         window.makeFirstResponder(table)
     }
@@ -2575,12 +2685,12 @@ private struct ListTableAnchor: NSViewRepresentable {
         /// old anchor leaving first takes them away.
         var headerMenu: ((Int, NSMenu) -> Void)?
         var headerClick: ((Int) -> Void)?
-        private var keyMonitor: Any?
+        private var inputMonitor: Any?
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         deinit {
-            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
         }
 
         /// It has the table's frame: a new size may leave the columns too wide.
@@ -2594,16 +2704,18 @@ private struct ListTableAnchor: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-            keyMonitor = nil
+            if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
+            inputMonitor = nil
             if window != nil {
                 handle?.anchor = self
                 handle?.headerMenuBuilder = headerMenu
                 handle?.headerClick = headerClick
-                // Looks at the key and passes it on: the table, once it has
-                // the keyboard, moves.
-                keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                    if let self, self.handle?.anchor === self { self.handle?.takeArrowKey(event) }
+                // Looks at the key or the click and passes it on: the table,
+                // once it has the keyboard, moves.
+                inputMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
+                    if let self, self.handle?.anchor === self {
+                        if event.type == .keyDown { self.handle?.takeArrowKey(event) } else { self.handle?.takeClick(event) }
+                    }
                     return event
                 }
                 // The table settles its columns over the first moments (the

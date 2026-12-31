@@ -737,6 +737,10 @@ struct SidebarRow: View {
                 GitLogomarkIcon(size: ShelfLayout.rowIconSize)
                     .foregroundStyle(Color.secondary)
                     .frame(width: 20)
+            } else if item == .collector {
+                FindsJarIcon(size: ShelfLayout.rowIconSize)
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 20)
             } else {
                 Image(systemName: item.icon)
                     .font(.system(size: ShelfLayout.rowIconSize, weight: .light))

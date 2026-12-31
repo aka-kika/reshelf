@@ -78,6 +78,7 @@ struct AddMyReposSheet: View {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(addTitle, action: add)
+                    .mainButton()
                     .keyboardShortcut(.defaultAction)
                     .disabled(picked.isEmpty)
             }

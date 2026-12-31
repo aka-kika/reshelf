@@ -18,14 +18,20 @@ enum ProjectStatus: String, CaseIterable, Codable {
         }
     }
 
-    var sfSymbol: String {
+    /// The Collector's icon, our own drawing (an asset, not an SF Symbol;
+    /// `FindsJarIcon` draws it).
+    static let findsJarAsset = "FindsJar"
+
+    /// An SF Symbol's name, or `findsJarAsset`.
+    var iconName: String {
         switch self {
-        // Picked by Kika in Mocker, round 2 (21 Dec): the star in sage, the
-        // collector's cabinet, a wave goodbye. Not books (Library), not a
-        // stack (Categories), not a tag (Tags). GitHub's star count is a gray
-        // star in text, the shelf's a filled sage one.
+        // The star in sage and a wave goodbye (Mocker, round 2, 21 Dec). The
+        // Collector is a jar of finds, drawn for reshelf: Kika's pick over
+        // Apple's symbols (31 Dec; it was a tray, then a cabinet). Not books
+        // (Library), not a stack (Categories), not a tag (Tags). GitHub's star
+        // count is a gray star in text, the shelf's a filled sage one.
         case .topShelf: "star.fill"
-        case .collector: "cabinet"
+        case .collector: Self.findsJarAsset
         case .yardSale: "hand.wave"
         }
     }

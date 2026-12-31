@@ -98,41 +98,16 @@ struct FitsListModel {
         return parts.joined(separator: " · ")
     }
 
-    /// Footer: what is new and what is hidden, plus a run note if any.
+    /// Footer: what is new and what is hidden, plus a run note if any. How
+    /// many and from when are in the title row.
     var footer: String {
-        var parts = [subtitle]
+        var parts: [String] = []
         if !newIDs.isEmpty { parts.append("\(newIDs.count) new since the run before") }
         if hiddenCount > 0 { parts.append("\(hiddenCount) hidden") }
         if filteredCount > 0 { parts.append("\(filteredCount) left out by Fits filters") }
         if noClearLicenseCount > 0 { parts.append("\(noClearLicenseCount) without a clear license") }
         if !repo.lastRunNote.isEmpty { parts.append(repo.lastRunNote) }
         return parts.joined(separator: " · ")
-    }
-}
-
-/// A failed run over a repo that already has a list: the saved list stays
-/// and this says why the run did not replace it (90b8: it was silent).
-struct FitsFailureBanner: View {
-    let repoName: String
-    let failure: String
-    let onDismiss: () -> Void
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
-            Text("Couldn't find new fits for \(repoName): \(failure) The saved list is unchanged.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            Button("Dismiss", action: onDismiss)
-                .font(.system(size: 10))
-                .buttonStyle(.borderless)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color.primary.opacity(0.04))
     }
 }
 
@@ -266,6 +241,7 @@ struct HiddenFitsSheet: View {
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }
+                    .mainButton()
                     .keyboardShortcut(.defaultAction)
             }
             .padding(14)

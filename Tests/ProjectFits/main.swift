@@ -70,6 +70,20 @@ func run() throws {
           FitScorer.pick(FitScorer.ordered(FitScorer.score(project: "quantum chemistry lattice",
                                                            candidates: cands)), hidden: []).isEmpty)
     check("fallback why names the shared words", FitScorer.fallbackWhy(ordered[0]).hasPrefix("Shares: "))
+    // 31 Dec: a reason that names her own feature as the shelf repo's.
+    let hers = "Right click a repo. The inspector shows **up to date** or **updates available**, with a one-click **Pull**. Saves links, posts, videos and repos from the share sheet or paste on the Mac."
+    let notes = "Tack: pin a thought from the menu bar. Checklists, reminders, tags and Markdown."
+    check("a why line with her own feature first is caught",
+          FitScorer.whyNamesHerOwn("The inspector shows up to date or updates available, with a one click Pull: her project could use it.",
+                                   project: hers, shelf: notes))
+    check("the same words are fine when the shelf repo says them too",
+          !FitScorer.whyNamesHerOwn("The inspector shows up to date or updates available, with a one click Pull.",
+                                    project: hers, shelf: notes + " The inspector shows up to date or updates available with a one-click pull."))
+    check("her words later in the line are fine",
+          !FitScorer.whyNamesHerOwn("Capture a display, window, or selected area as a screenshot or recording. It would capture links, posts, videos and repos from the share sheet or paste on the Mac.",
+                                    project: hers, shelf: "Capture a display, window, or selected area as a screenshot or recording."))
+    check("a short or empty why line is never caught",
+          !FitScorer.whyNamesHerOwn("", project: hers, shelf: notes) && !FitScorer.whyNamesHerOwn("Shares: repo, inspector", project: hers, shelf: notes))
 
     // 4. Round 2: no fixed slots. At most the limit; an equal fit goes to
     //    Top Shelf; a better Collector fit beats a weaker Top Shelf one.

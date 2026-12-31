@@ -550,7 +550,7 @@ struct InspectView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 // A real button, not a chip like the tags above it (look 3).
                 Button("Clone Repo") { cloneLocalCopy() }
-                    .buttonStyle(.borderedProminent)
+                    .mainButton()
                     .controlSize(.small)
             }
 
@@ -962,39 +962,43 @@ struct EmptyInspectorView: View {
     }
 }
 
-/// Collapsed "Why I saved this" note with inline editing. The text is on the
-/// model as you type; leaving the field saves through CatalogSave, so a full
-/// disk shows the same alert as every other save.
+/// Collapsed "Why I saved this" note with inline editing. Return saves and
+/// folds it, Shift-Return adds a line (Kika, 31 Dec). The text is on the model
+/// as you type; Return, or leaving the field, saves through CatalogSave, so a
+/// full disk shows the same alert as every other save.
 private struct PersonalNoteSection: View {
-    @Bindable var project: ToolProject
+    let project: ToolProject
     /// Open when it holds her words, folded when empty (review 18 Dec: the one
     /// part of a repo that is hers sat behind a click on every repo).
     @State private var isExpanded: Bool
-    /// Typed since the last save: picking another repo while typing removes
-    /// this view before the field loses focus, so it saves on the way out.
+    /// The note as last stored, here or somewhere else (Edit, a link from
+    /// another app, Restore from Backup).
+    @State private var saved: String
+    /// Differs from `saved`: picking another repo while typing removes this
+    /// view before the field loses focus, so it saves on the way out.
     @State private var isEdited = false
     @FocusState private var noteFocused: Bool
 
     init(project: ToolProject) {
         self.project = project
-        _isExpanded = State(initialValue: !project.personalNote.isEmpty)
+        _isExpanded = State(initialValue: !project.whySaved.isEmpty)
+        _saved = State(initialValue: project.personalNote)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: InspectView.headingGap) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.15)) { isExpanded.toggle() }
-            } label: {
+            Button(action: toggle) {
                 // The same heading as every section (10.5 semibold capitals),
                 // the fold arrow at the end of the line (9b72, 18 Dec).
                 HStack(spacing: 6) {
                     Text("Why I saved this")
                         .font(.system(size: 10.5, weight: .semibold))
                         .textCase(.uppercase)
-                    if !isExpanded, !project.personalNote.isEmpty {
-                        Image(systemName: "text.menu")
+                    if !isExpanded, !project.whySaved.isEmpty {
+                        Image(systemName: ReshelfMarks.noteSymbol)
                             .font(.system(size: 10))
-                            .help("Has a note")
+                            .help(project.whySaved)
+                            .accessibilityLabel("Has a note")
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.forward")
@@ -1008,13 +1012,14 @@ private struct PersonalNoteSection: View {
             .buttonStyle(.plain)
 
             if isExpanded {
-                TextEditor(text: $project.personalNote)
+                TextEditor(text: typedNote)
+                    .tint(ShelfTheme.textBoxTint)
                     .focused($noteFocused)
+                    .onKeyPress(keys: [.return, Self.keypadEnter], phases: .down, action: returnPressed)
                     .onChange(of: noteFocused) { _, focused in
                         guard !focused else { return }
                         saveNote()
                     }
-                    .onChange(of: project.personalNote) { isEdited = true }
                     .onDisappear { if isEdited { saveNote() } }
                     .font(.system(size: 12))
                     .scrollContentBackground(.hidden)
@@ -1035,15 +1040,67 @@ private struct PersonalNoteSection: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                    .help("Return saves and closes. Shift-Return adds a line.")
             }
+        }
+        // Changed and stored somewhere else. Without this, her older words
+        // typed back looked saved, and were not (review 31 Dec).
+        .onChange(of: project.personalNote) { _, now in if !isEdited { saved = now } }
+    }
+
+    /// Only typing marks the note as edited, so a change from somewhere else
+    /// is never taken for hers, nor hers for one that is stored.
+    private var typedNote: Binding<String> {
+        Binding(get: { project.personalNote }, set: { now in
+            project.personalNote = now
+            isEdited = now != saved
+        })
+    }
+
+    private static let keypadEnter = KeyEquivalent("\u{3}")
+
+    /// Opening an empty note puts the cursor in it, ready to type.
+    private func toggle() {
+        let opens = !isExpanded
+        // Only line breaks (an older version kept them): opens as an empty box.
+        if opens, project.whySaved.isEmpty, !project.personalNote.isEmpty {
+            project.personalNote = ""
+            isEdited = true
+        }
+        withAnimation(.easeInOut(duration: 0.15)) { isExpanded = opens }
+        if opens, project.personalNote.isEmpty {
+            DispatchQueue.main.async { noteFocused = true }
         }
     }
 
-    private func saveNote() {
-        guard let context = project.modelContext else { return }
+    private func returnPressed(_ press: KeyPress) -> KeyPress.Result {
+        // Shift or Option adds a line, as in a chat box. A Return that picks a
+        // word in an input method (Japanese, Chinese) belongs to that.
+        guard press.modifiers.isDisjoint(with: [.shift, .option]),
+              (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true
+        else { return .ignored }
+        // A failed save keeps the box open, with her words in it.
+        if saveNote() {
+            withAnimation(.easeInOut(duration: 0.15)) { isExpanded = false }
+        }
+        return .handled
+    }
+
+    /// True when the note is on disk. It is stored without the spaces and line
+    /// breaks around it, so an erased note is an empty one.
+    @discardableResult
+    private func saveNote() -> Bool {
+        guard LiveProject.isAlive(project), let context = project.modelContext else { return false }
+        let note = project.whySaved
+        if project.personalNote != note { project.personalNote = note }
         // Her words stay in the box when the save fails, still marked as
         // edited, so leaving the field tries again (review 21 Dec).
-        if CatalogSave.save(context, "why you saved \(project.name)") { isEdited = false }
+        if note != saved {
+            guard CatalogSave.save(context, "why you saved \(project.name)") else { return false }
+            saved = note
+        }
+        isEdited = false
+        return true
     }
 }
 
@@ -1061,9 +1118,15 @@ struct ShelfMark: View {
     }
 
     var body: some View {
-        Image(systemName: status.sfSymbol)
-            .font(.system(size: ShelfLayout.rowIconSize, weight: .light))
-            .symbolRenderingMode(.hierarchical)
+        Group {
+            if status == .collector {
+                FindsJarIcon(size: ShelfLayout.rowIconSize)
+            } else {
+                Image(systemName: status.iconName)
+                    .font(.system(size: ShelfLayout.rowIconSize, weight: .light))
+                    .symbolRenderingMode(.hierarchical)
+            }
+        }
             .foregroundStyle(tint)
             .help(status.displayName)
             .accessibilityLabel(status.displayName)
@@ -1116,6 +1179,7 @@ private struct TagChips: View {
             }
             if isAdding {
                 TextField("New tag", text: $draft)
+                    .tint(ShelfTheme.textBoxTint)
                     .textFieldStyle(.plain)
                     .font(.system(size: 11))
                     .frame(width: 96)

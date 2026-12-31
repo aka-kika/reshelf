@@ -76,9 +76,9 @@ enum SidebarItem: String, Identifiable, CaseIterable {
         switch self {
         // The row draws the Git logomark instead (`GitLogomarkIcon`).
         case .allProjects: SidebarItem.gitLogomarkAsset
-        case .topShelf: ProjectStatus.topShelf.sfSymbol
-        case .collector: ProjectStatus.collector.sfSymbol
-        case .yardSale: ProjectStatus.yardSale.sfSymbol
+        case .topShelf: ProjectStatus.topShelf.iconName
+        case .collector: ProjectStatus.collector.iconName
+        case .yardSale: ProjectStatus.yardSale.iconName
         case .cloned: SidebarItem.clonedSymbol
         // The row draws the owl glyph instead (`ReshelfOwlGlyph`).
         case .reshelfed: "checkmark.seal"

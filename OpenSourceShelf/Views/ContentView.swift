@@ -113,7 +113,7 @@ private func textInputRemoteViewIsOnScreen() -> Bool {
 
 // Layout model: 2-column NavigationSplitView (sidebar | detail).
 // The detail column contains an HStack[list + optional inspector].
-// columnVisibility controls only the sidebar (.all = visible, .doubleColumn = hidden).
+// columnVisibility controls only the sidebar (.all = visible, .detailOnly = hidden).
 // showsInspectorColumn toggles the inspector inside the HStack — the list expands naturally.
 
 /// Catches ⌘V in the main window when no text field has focus, and hands a
@@ -639,13 +639,22 @@ struct ContentView: View {
     }
 
     private func toggleSidebarColumn() {
-        // Route through AppKit — same mechanism the toolbar sidebar button uses.
-        // Programmatic columnVisibility writes are silently ignored on macOS.
         // Sent to the main window's split view, not the first responder: with
         // Settings or the Guide in front, the action found nothing (mcode 14).
         guard let window = ShelfWindowChrome.mainWindow ?? NSApp.mainWindow else { return }
         if let controller = ShelfWindowChrome.splitController(in: window) {
-            controller.toggleSidebar(nil)
+            let target: NavigationSplitViewVisibility =
+                controller.splitViewItems.first?.isCollapsed == true ? .all : .detailOnly
+            if #available(macOS 27, *), columnVisibility != target {
+                // AppKit's toggle slides the sidebar out but puts it back in
+                // one step on macOS 27; through SwiftUI it slides both ways
+                // (Kika, 31 Dec: "opening is very sharp").
+                let slides = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                withAnimation(slides ? .easeInOut(duration: 0.2) : nil) { columnVisibility = target }
+            } else {
+                // Before macOS 27 a columnVisibility write was ignored.
+                controller.toggleSidebar(nil)
+            }
         } else {
             NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
         }

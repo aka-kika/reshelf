@@ -368,3 +368,40 @@ struct LicenseInfo {
         takeaway: "The strictest common license. Reusing its code in a product or SaaS means releasing your source under AGPL. Perfect to study; be very careful about reuse.")
 }
 
+/// The open-source work reshelf ships with, for About > Acknowledgements.
+struct PackageLicense: Identifiable {
+    let name: String
+    let what: String
+    /// `<file>.txt` in the bundle's `licenses` folder: the package's own LICENSE.
+    var file: String?
+    var id: String { name }
+
+    static let folder = "licenses"
+
+    static let all = [
+        PackageLicense(name: "GRDB", what: "Keeps the GitHub details of your repos. By Gwendal Roué, MIT License.", file: "GRDB"),
+        PackageLicense(name: "Sparkle", what: "Updates the app. By the Sparkle Project, MIT License.", file: "Sparkle"),
+        PackageLicense(name: "Git logo", what: "The All Repos icon. By Jason Long, Creative Commons Attribution 3.0, used unchanged in one color."),
+    ]
+
+    func text(in bundle: Bundle = .main) -> String? {
+        guard let file, let url = bundle.url(forResource: file, withExtension: "txt", subdirectory: Self.folder),
+              let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return Self.unwrapped(raw)
+    }
+
+    /// License files break their lines at 80 characters; in a narrower sheet
+    /// that leaves ragged halves. Long lines run on, every word stays.
+    static func unwrapped(_ raw: String) -> String {
+        var out = ""
+        let lines = raw.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        for (i, line) in lines.enumerated() {
+            out += line
+            guard i + 1 < lines.count else { break }
+            let next = lines[i + 1]
+            let nextIsItem = next.range(of: #"^\d+\. "#, options: .regularExpression) != nil
+            out += line.count >= 50 && !next.isEmpty && !nextIsItem && !line.hasSuffix(":") ? " " : "\n"
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

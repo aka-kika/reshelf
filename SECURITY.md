@@ -8,7 +8,9 @@ account**: your catalog, backups and clones all live on your Mac under
 
 - **GitHub token (optional).** If you add one in Settings → Capture, it is
   stored in the macOS **Keychain** (item `reshelf.github-token`), never in the
-  repo, `UserDefaults`, SwiftData or the SQLite database. It is sent only to
+  repo, `UserDefaults`, SwiftData or the SQLite database. macOS's
+  own web cache is off for these requests, because it would save the token
+  (it did up to 1.20.0; 1.21.0 deletes that cache). It is sent only to
   `api.github.com`, to read repo info with a higher rate limit. It is not passed
   to `git`, so reshelf clones public repos only.
 - **No AI keys.** The only AI is on-device Apple Intelligence; there are no

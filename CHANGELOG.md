@@ -9,6 +9,29 @@ All notable changes to **reshelf** are documented here. This project follows
 - **GitHub login inside the app** — connect your GitHub account (read-only) to
   improve recommendations. See [v2.0-roadmap.md](v2.0-roadmap.md).
 
+## [1.21.0] — 2026-12-31
+
+### Changed
+- **Refresh Info asks GitHub "did it change?" for the whole shelf.** With a token, a repo that did not change no longer counts toward GitHub's hourly limit. Before, that worked only for the last few hundred repos asked about. Idea from gitdrive.
+- **The Collector has its own icon:** a jar of finds, drawn for reshelf (it was a cabinet).
+- **Messages sit in the list's foot.** What a clone, a move, a check or a failed fits run says shows there, on one line, with an x to close it. Before, it opened over the table and pushed the list down. A long message is cut at the end; hold the pointer on it to read it all. With several repos picked in a narrow list, the message gives way to their buttons. The foot no longer counts the repos: the sidebar has the number beside each row. With a filter on, hold the pointer on it in the title row for "3 of 40".
+- **Why I Saved This:** Return saves the note and folds it; Shift-Return adds a line. Opening an empty note puts the cursor in it.
+
+### Added
+- **Acknowledgements in Settings > About:** the open-source work inside reshelf (GRDB, Sparkle, the Git logo) with its full license texts. They were missing from the app.
+- **A mark for your notes in the list:** a repo with a Why I Saved This note shows small lines after its name; hold the pointer on them to read the note.
+
+### Fixed
+- **Your GitHub token stays in the Keychain.** macOS's own cache of web answers also saved it, as plain text, in reshelf's folder under `~/Library/Caches` on your Mac. reshelf no longer uses that cache for GitHub, and deletes the old one the first time this version opens. If you want to be extra safe, make a new token on GitHub and delete the old one.
+- **"Create a read-only token" opens the right GitHub page,** filled in: read-only, for one year. It opened the page for older tokens, where the box for private repos gives full control of them.
+- **The sidebar slides open.** On macOS 27 it slid closed but came back in one jump; now it moves both ways, like the details panel. With Reduce Motion on it changes at once.
+- **An erased note is gone.** A note erased down to a line break still showed the note mark. Notes are now saved without the spaces and line breaks around them. Restore from Backup and Remove Duplicate Repos follow the same rule.
+- **Why it fits names the other repo's feature, not yours.** Some reasons described your own project (a "one-click Pull" for a notes app). New reasons no longer see your README, and a saved one that repeats it is written again the next time New Fits finds something new, or with Analyze All Fits.
+- **A clicked row turns blue in every list, and ⇧ with Up or Down picks more rows from it.** Both worked only in the list open at launch; in the others the row stayed gray.
+- **A note typed back to its older words is saved.** When the note had been changed in Edit or by another app since you opened the repo, Return closed the box without saving.
+- **Selected text shows.** With the Graphite accent color, text selected in Why I Saved This, a new tag, Quick Capture and search had the gray of its box and looked unselected. It is blue now, with every accent color.
+- **The main button of a sheet has reshelf's blue in light mode** (Save, Import, Done); it was the system's bright blue on macOS 27.
+
 ## [1.20.0] — 2026-12-21
 
 ### Changed

@@ -108,7 +108,7 @@ struct RestoreBackupSheet: View {
                 }
                 Spacer()
                 Button("Restore Selected") { restore() }
-                    .buttonStyle(.borderedProminent)
+                    .mainButton()
                     .disabled(selected == nil)
             }
             .padding(12)

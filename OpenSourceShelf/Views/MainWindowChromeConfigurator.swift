@@ -249,11 +249,13 @@ private extension NSView {
         return result
     }
 
-    /// Depth-first collection of every descendant view in the subtree.
+    /// Depth-first collection of the descendant views in the subtree, without
+    /// a table's cells: most of the window's views, and none of the chrome.
     func allDescendants() -> [NSView] {
         var result: [NSView] = []
         for subview in subviews {
             result.append(subview)
+            if subview is NSTableView { continue }
             result.append(contentsOf: subview.allDescendants())
         }
         return result
@@ -266,6 +268,7 @@ private extension NSView {
             if let effectView = subview as? NSVisualEffectView {
                 result.append(effectView)
             }
+            if subview is NSTableView { continue }
             result.append(contentsOf: subview.descendantVisualEffectViews())
         }
         return result

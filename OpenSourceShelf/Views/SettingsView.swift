@@ -54,6 +54,7 @@ struct SettingsView: View {
     @State private var githubTokenStored = false
     @State private var githubTokenStatus = ""
     @State private var isCheckingGitHubToken = false
+    @State private var showsAcknowledgements = false
 
     // Agent skill install feedback
     @State private var skillInstallStatus = ""
@@ -262,9 +263,18 @@ struct SettingsView: View {
                     Button("Save") { saveGitHubToken() }
                         .disabled(githubTokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                Link("Create a read-only token on GitHub",
-                     destination: URL(string: "https://github.com/settings/tokens")!)
-                    .font(.system(size: 11))
+                VStack(alignment: .leading, spacing: 4) {
+                    // GitHub's fine-grained token page, filled in: read-only
+                    // contents, one year. The classic page's "repo" box gives
+                    // full control of private repos. Which repos cannot be
+                    // filled in by a link.
+                    Link("Create a read-only token on GitHub",
+                         destination: URL(string: "https://github.com/settings/personal-access-tokens/new?name=reshelf&contents=read&expires_in=365")!)
+                        .foregroundStyle(ShelfTheme.link)
+                    Text("There, set Repository access to All repositories to include your private ones.")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.system(size: 11))
             }
         }
     }
@@ -653,11 +663,18 @@ struct SettingsView: View {
             }
             .padding(.top, 28)
 
-            Text("© 2026 AKAKIKA.COM · MIT License")
-                .font(.system(size: 10))
-                .tracking(0.4)
-                .foregroundStyle(ShelfTheme.muted)
-                .padding(.top, 20)
+            HStack(spacing: 4) {
+                Text("© 2026 AKAKIKA.COM · MIT License ·")
+                    .foregroundStyle(ShelfTheme.muted)
+                Button("Acknowledgements") { showsAcknowledgements = true }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(ShelfTheme.link)
+                    .help("The open-source work in reshelf, with its licenses")
+            }
+            .font(.system(size: 10))
+            .tracking(0.4)
+            .padding(.top, 20)
+            .sheet(isPresented: $showsAcknowledgements) { AcknowledgementsSheet() }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
@@ -1039,6 +1056,9 @@ private struct GuideRow: View {
     @ViewBuilder
     private var leadView: some View {
         switch lead {
+        case .symbol(ProjectStatus.findsJarAsset, _):
+            FindsJarIcon(size: 12)
+                .foregroundStyle(.secondary)
         case let .symbol(name, tint):
             Image(systemName: name)
                 .font(.system(size: 12))
@@ -1098,6 +1118,56 @@ enum ExtraCreditLink {
 
 /// One icon-only link: the mark on a quiet rounded square, a touch brighter on
 /// hover. The name is the tooltip and the accessibility label.
+/// Whose work is inside the app, with the license text each asks to keep with
+/// it (`extras/licenses`, copied into the bundle; `Tests/PackageLicenses`).
+private struct AcknowledgementsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("Acknowledgements")
+                .font(.system(size: 15, weight: .semibold))
+                .padding(.top, 20)
+                .padding(.bottom, 14)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    ForEach(PackageLicense.all) { item in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.name)
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(item.what)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                            if let text = item.text() {
+                                Text(text)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(ShelfTheme.muted)
+                                    .lineSpacing(2)
+                                    .padding(.top, 6)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 20)
+            }
+            Divider()
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .mainButton()
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .frame(width: 440, height: 460)
+        .background(ShelfTheme.paper)
+    }
+}
+
 private struct AboutLinkButton: View {
     let link: AboutLink
     @State private var isHovered = false
@@ -1315,11 +1385,11 @@ struct GuideView: View {
     private var guide: some View {
         SettingsPage {
             SettingsSection("Shelves") {
-                GuideRow(symbol: ProjectStatus.topShelf.sfSymbol, tint: SidebarItem.topShelf.sidebarTint,
+                GuideRow(symbol: ProjectStatus.topShelf.iconName, tint: SidebarItem.topShelf.sidebarTint,
                          title: "Top Shelf", text: "Your keepers. Your agent looks here first.")
-                GuideRow(symbol: ProjectStatus.collector.sfSymbol, tint: nil,
+                GuideRow(symbol: ProjectStatus.collector.iconName, tint: nil,
                          title: "The Collector", text: "Where every new repo lands.")
-                GuideRow(symbol: ProjectStatus.yardSale.sfSymbol, tint: SidebarItem.yardSale.sidebarTint,
+                GuideRow(symbol: ProjectStatus.yardSale.iconName, tint: SidebarItem.yardSale.sidebarTint,
                          title: "Yard Sale", text: "On the way out. Agents skip it.")
             }
             SettingsDivider()
@@ -1330,6 +1400,8 @@ struct GuideView: View {
                          title: "No clear license", text: LicenseGroup.noClearLicense.rule)
                 GuideRow(symbol: ReshelfMarks.uiSymbol, tint: nil,
                          title: "You like its look", text: "Marked for its UI. Agents study these first for design work.")
+                GuideRow(symbol: ReshelfMarks.noteSymbol, tint: nil,
+                         title: "Your note", text: "You wrote why you saved it. Hold the pointer on it to read.")
                 GuideRow(owlTitle: "Reshelfed", text: "Its code or its idea went into one of your projects, with a thank-you line.")
             }
             SettingsDivider()

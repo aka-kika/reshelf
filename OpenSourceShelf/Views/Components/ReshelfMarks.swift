@@ -52,10 +52,32 @@ struct GitLogomarkIcon: View {
     }
 }
 
+/// The Collector's jar of finds, drawn for reshelf (Kika, 31 Dec): a template
+/// asset, so it takes the row's color like a symbol. `size` is the point size
+/// of the SF Symbols beside it; the jar is drawn a little larger than that
+/// number, to stand as tall as they do.
+struct FindsJarIcon: View {
+    static let scale: CGFloat = 1.16
+    var size: CGFloat = 13
+
+    var body: some View {
+        Image(ProjectStatus.findsJarAsset)
+            .renderingMode(.template)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(width: size * Self.scale, height: size * Self.scale)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The UI mark's look, shared by the list row, the menu and the inspector
 /// (Kika picked the brush, 11 Nov).
 enum ReshelfMarks {
     static let uiSymbol = "paintbrush.pointed"
+    /// "Why I Saved This" holds a note: the list row and the folded section
+    /// (Design Ops: symbol.notes).
+    static let noteSymbol = "text.menu"
     /// A quiet lavender, like the sidebar's shelf tints.
     static let uiTint = Color(red: 0.61, green: 0.56, blue: 0.82)
 }
@@ -68,6 +90,15 @@ enum MenuIcon {
     static func image(_ symbol: String, color: NSColor?) -> NSImage {
         let key = symbol + (color.map { "\($0)" } ?? "-")
         if let hit = cache[key] { return hit }
+        if symbol == ProjectStatus.findsJarAsset {
+            // Our own drawing: sized as the symbols beside it, the menu's color.
+            let side = 13 * FindsJarIcon.scale
+            let jar = (NSImage(named: symbol)?.copy() as? NSImage) ?? NSImage()
+            jar.size = NSSize(width: side, height: side)
+            jar.isTemplate = true
+            cache[key] = jar
+            return jar
+        }
         var config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
         if let color { config = config.applying(.init(paletteColors: [color])) }
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?

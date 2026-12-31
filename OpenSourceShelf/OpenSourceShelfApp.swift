@@ -316,6 +316,8 @@ struct OpenSourceShelfApp: App {
         // Carry over data from the previous "OpenSourceShelf" name. Must run
         // before any DB/UserDefaults access below.
         LegacyNameMigration.runIfNeeded()
+        // Before the first web request opens the old cache.
+        GitHubRequests.removeOldCache()
         // Before any table draws: the repo table's shaded rows in light.
         TableStripes.install()
         // The old one-choice sort becomes a field and a direction (18 Dec).

@@ -205,6 +205,13 @@
 			path = "docs/release-notes";
 			sourceTree = SOURCE_ROOT;
 		};
+		L1CNF001234567890ABCDE01 /* licenses */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder;
+			name = "licenses";
+			path = "extras/licenses";
+			sourceTree = SOURCE_ROOT;
+		};
 		SK1LF001234567890ABCDE01 /* reshelf-skill */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = folder;
@@ -705,6 +712,7 @@
 				R9R2F001234567890ABCDEF09 /* AppIcon.icns */,
 				OWLG1F001234567890ABCDEF07 /* ReshelfOwlGlyph.png */,
 				SK1LF001234567890ABCDE01 /* reshelf-skill */,
+				L1CNF001234567890ABCDE01 /* licenses */,
 				RNOT1F001234567890ABCDE01 /* release-notes */,
 				WNEW1F001234567890ABCDE01 /* WhatsNew.swift */,
 				SOC1F001234567890ABCDE01 /* SocialIcons */,
@@ -964,6 +972,10 @@
 			isa = PBXBuildFile;
 			fileRef = WNEW1F001234567890ABCDE01;
 		};
+		L1CNB001234567890ABCDE02 /* licenses in Resources */ = {
+			isa = PBXBuildFile;
+			fileRef = L1CNF001234567890ABCDE01;
+		};
 		SK1LB001234567890ABCDE02 /* reshelf-skill in Resources */ = {
 			isa = PBXBuildFile;
 			fileRef = SK1LF001234567890ABCDE01;
@@ -1188,6 +1200,7 @@
 				R9R2B011234567890ABCDEF09 /* AppIcon.icns in Resources */,
 				OWLG1B011234567890ABCDEF07 /* ReshelfOwlGlyph.png in Resources */,
 				SK1LB001234567890ABCDE02 /* reshelf-skill in Resources */,
+				L1CNB001234567890ABCDE02 /* licenses in Resources */,
 				RNOT1B001234567890ABCDE01 /* release-notes in Resources */,
 				SOC1B001234567890ABCDE02 /* SocialIcons in Resources */,
 				ASST1B001234567890ABCDE01 /* Assets.xcassets in Resources */,

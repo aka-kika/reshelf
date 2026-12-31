@@ -90,7 +90,7 @@ struct ImportURLsSheet: View {
                             .disabled(stopRequested)
                     } else if done && urls.isEmpty {
                         Button("Done") { isPresented = false }
-                            .buttonStyle(.borderedProminent)
+                            .mainButton()
                     } else {
                         // After a stop the rest is still in the box: import it
                         // now, or close and come back to it later.
@@ -98,7 +98,7 @@ struct ImportURLsSheet: View {
                             Button("Done") { isPresented = false }
                         }
                         Button("Import \(urls.count) URL\(urls.count == 1 ? "" : "s")") { runImport() }
-                            .buttonStyle(.borderedProminent)
+                            .mainButton()
                             .disabled(urls.isEmpty)
                     }
                 }

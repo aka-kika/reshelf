@@ -89,6 +89,7 @@ struct CommandPaletteView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
             TextField("Search repos, #tags, or paste a GitHub link", text: $query)
+                .tint(ShelfTheme.textBoxTint)
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .focused($isSearchFocused)

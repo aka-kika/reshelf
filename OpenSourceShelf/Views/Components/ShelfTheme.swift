@@ -86,6 +86,13 @@ enum ShelfTheme {
         let l = look(appearance)
         return NSColor(hex: l.dark ? 0x9CC1DC : 0x7FA8C9).withAlphaComponent(l.high ? 0.4 : (l.dark ? 0.20 : 0.26))
     })
+    /// The tint of a text box (`.tint`): the system makes the selected text's
+    /// color and the cursor from it. Without one they follow the Mac's accent,
+    /// and Graphite's is #DDDDDD in light: the note box's own shade, so a
+    /// selection could not be seen (Kika, 31 Dec: "feels like its not
+    /// selecting"). One value for both looks, a stronger blue than `link`: the
+    /// system pales it a lot (#C1D8ED in light, #4D6479 in dark).
+    static let textBoxTint = Color(nsColor: NSColor(hex: 0x2F7CC4))
     /// The header icons: dim at rest, brighter under the pointer (manual
     /// 0.46 / 0.72), stronger with Increase Contrast.
     static func iconAlpha(hovering: Bool, high: Bool) -> Double {
@@ -101,3 +108,10 @@ extension NSColor {
     }
 }
 
+extension View {
+    /// The main button of a sheet, in reshelf's button blue. Without the tint
+    /// macOS 27 draws it in the system's bright blue in light mode (31 Dec).
+    func mainButton() -> some View {
+        buttonStyle(.borderedProminent).tint(Color("AccentColor"))
+    }
+}

@@ -18,7 +18,7 @@ enum ListColumn: String, CaseIterable {
     var icon: String {
         switch self {
         case .name: "textformat"
-        case .shelf: ProjectStatus.topShelf.sfSymbol
+        case .shelf: ProjectStatus.topShelf.iconName
         case .category: "square.stack.3d.up"
         case .language: "chevron.left.forwardslash.chevron.right"
         case .stars: "number"

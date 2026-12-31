@@ -79,7 +79,7 @@ struct WhatsNewSheet: View {
                             Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
                         case .bullet(let text):
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Circle().fill(.tint).frame(width: 5, height: 5).offset(y: -2)
+                                Circle().fill(Color("AccentColor")).frame(width: 5, height: 5).offset(y: -2)
                                 Text(text).fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -92,7 +92,9 @@ struct WhatsNewSheet: View {
             Divider()
             HStack {
                 Spacer()
-                Button("Continue", action: onClose).keyboardShortcut(.defaultAction)
+                Button("Continue", action: onClose)
+                    .buttonStyle(.borderedProminent).tint(Color("AccentColor"))
+                    .keyboardShortcut(.defaultAction)
             }
             .padding(16)
         }

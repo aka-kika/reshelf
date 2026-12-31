@@ -130,6 +130,19 @@ func run() async throws {
     check("one new: saved fits keep their why", oneNew.fits.first { $0.key == "tw93/mole" }?.why
           == outcome.fits.first { $0.key == "tw93/mole" }?.why)
     check("one new: said how many were looked at", oneNew.note.contains("1 repo new or changed"))
+
+    // 3e. A saved why line that names her own feature as the shelf repo's
+    //     (31 Dec) is written again on the next New Fits; the others stay.
+    let herOwn = "Uninstall Mac apps cleanly: finds leftover preference files, caches and launch agents."
+    let mixed = saved.map { FitIncremental.Saved(key: $0.key, why: $0.key == "tw93/mole" ? herOwn : "Kept line",
+                                                 score: $0.score, isTopShelf: $0.isTopShelf) }
+    let healed = try await ProjectFitsRunner.findFits(
+        fullName: "kika/Sipple", summary: "", inputs: inputs2, hidden: [],
+        incremental: .init(projectText: outcome.projectText, changed: ["x/appcleaner"], saved: mixed)) { _ in }
+    let mole = healed.fits.first { $0.key == "tw93/mole" }?.why ?? ""
+    check("a saved line with her own feature is written again", !mole.isEmpty && mole != herOwn)
+    check("the other saved lines stay", healed.fits.filter { $0.key != "tw93/mole" && $0.key != "x/appcleaner" }
+        .allSatisfy { $0.why == "Kept line" })
     ctx.delete(newRow)
     try ctx.save()
 
@@ -278,6 +291,7 @@ func run() async throws {
     let model = FitsListModel(repo: sipple, fits: fitsNow, allProjects: all, search: "")
     check("list: in run order (best fit first), hidden out", model.projects.map(\.name) == ["uninstally", "Mole"])
     check("list: hidden counted in the footer", model.hiddenCount == 1 && model.footer.contains("1 hidden"))
+    check("list: the footer has no count, the title row has it", !model.footer.contains("fits ·"))
     check("list: new since the run before marked", model.newIDs.count == 1
           && model.newIDs.contains(all.first { $0.name == "uninstally" }!.id))
     check("list: subtitle says how many and when", model.subtitle.hasPrefix("2 fits · last run"))

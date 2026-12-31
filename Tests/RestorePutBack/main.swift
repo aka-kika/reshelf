@@ -218,6 +218,18 @@ func run() throws {
     check("a deleted folder stays deleted",
           !CatalogFolderService.folders(in: ctx5).contains { $0.name == "Gone" })
 
+    // A note erased in an older version kept a line break: no note anywhere.
+    let phantom = ToolProject(name: "phantom"), bare = ToolProject(name: "bare")
+    phantom.personalNote = "\n"
+    check("a line break left in a note does not decide which duplicate stays",
+          DuplicateMerge.keepScore(phantom) == DuplicateMerge.keepScore(bare))
+    phantom.personalNote = "for the menu bar\n"
+    check("a real note does", DuplicateMerge.keepScore(phantom) > DuplicateMerge.keepScore(bare))
+    let older = CatalogProjectDTO(phantom)
+    phantom.personalNote = "for the menu bar"
+    check("a line break after a note is no change to put back", !older.putBackDiffers(from: phantom))
+    phantom.personalNote = "other words"
+    check("other words are", older.putBackDiffers(from: phantom))
     check("name, link, description and category stay",
           row.name == "delta renamed" && row.category == "Games"
           && row.githubURL == "https://github.com/test/delta" && row.shortDescription == "changed")

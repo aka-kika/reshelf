@@ -61,7 +61,7 @@ final class ProjectFitsRunner: ObservableObject {
 
     func isRunning(_ repoID: UUID) -> Bool { progress[repoID] != nil }
 
-    /// Dismiss on the failure banner.
+    /// The x on the foot's failure line.
     func clearFailure(_ repoID: UUID) { failure[repoID] = nil }
 
     func stop(_ repoID: UUID) {
@@ -223,7 +223,7 @@ final class ProjectFitsRunner: ObservableObject {
                 // Stopped: the saved list stays as it was.
             } catch {
                 // A GitHub read cut off by Stop comes back as a network error
-                // ("Couldn't reach GitHub: cancelled"): still a stop, no banner
+                // ("Couldn't reach GitHub: cancelled"): still a stop, no failure line
                 // (review 21 Dec).
                 guard !Task.isCancelled else { return }
                 self.failure[repoID] = error.localizedDescription
@@ -456,8 +456,8 @@ final class ProjectFitsRunner: ObservableObject {
         // Second pass over the whole shelf (so word weights stay the same),
         // keeping only the ones that were read again.
         let shortSet = Set(shortlist)
-        let second = FitScorer.score(project: projectText, others: ownTexts, candidates: candidates, cache: termCache)
-            .filter { shortSet.contains($0.candidate.key) }
+        let scored = FitScorer.score(project: projectText, others: ownTexts, candidates: candidates, cache: termCache)
+        let second = scored.filter { shortSet.contains($0.candidate.key) }
         // Every real fit first; the limit (and kept ones) decide below.
         let picked = FitScorer.pick(second, hidden: hidden, limit: .max)
         try Task.checkCancellation()
@@ -490,7 +490,14 @@ final class ProjectFitsRunner: ObservableObject {
         // theirs, on New Fits and on Analyze All Fits alike (b493: a full run
         // rewrote every line, up to 25 slow generations, and turned written
         // sentences into "Shares: …" with Apple Intelligence off).
-        let toWrite = final.filter { $0.why.isEmpty }.compactMap { pickedByKey[$0.key] }
+        // A saved line that names her own project's feature is written again.
+        let scoredByKey = Dictionary(scored.map { ($0.candidate.key, $0) }, uniquingKeysWith: { a, _ in a })
+        let toWrite = final.compactMap { item -> FitScorer.Scored? in
+            if item.why.isEmpty { return pickedByKey[item.key] }
+            guard let again = scoredByKey[item.key],
+                  FitScorer.whyNamesHerOwn(item.why, project: projectText, shelf: again.candidate.text) else { return nil }
+            return again
+        }
 
         // 4. Why lines, for the fits this run found.
         var whyByKey: [String: String] = [:]
@@ -500,19 +507,24 @@ final class ProjectFitsRunner: ObservableObject {
             await report(Progress(step: "Writing why lines", done: index, total: toWrite.count))
             var why = FitScorer.fallbackWhy(fit)
             if canWrite, let input = byKey[fit.candidate.key] {
+                // Only what her project is for, not its README: with the README
+                // in, the model named her own features as the shelf repo's.
+                let purpose = summary.isEmpty ? projectText : summary
                 let prompt = """
-                    Her project: \(name). \(String(projectText.prefix(1500)))
-
-                    Shelf repo: \(input.name). \(input.summary) \
+                    THE SHELF REPO, \(input.name): \(input.summary) \
                     \(String(fit.candidate.text.prefix(1500)))
 
+                    HER PROJECT, \(name) (only what it is for; never name its features as the shelf \
+                    repo's): \(String(purpose.prefix(300)))
+
                     Words both share: \(fit.sharedTerms.joined(separator: ", ")).
-                    Which one concrete thing in the shelf repo (a feature, a technique, or a part of \
-                    its code) could her project borrow, and what would it do there? Use the shelf \
-                    repo's own words for it. If they only share general words, say plainly what the \
-                    shelf repo is and that the link is loose.
+                    Which one concrete thing in \(input.name) (a feature, a technique, or a part of \
+                    its code) could her project borrow, and what would it do there? Use \
+                    \(input.name)'s own words for it. If they only share general words, say plainly \
+                    what \(input.name) is and that the link is loose.
                     """
-                if let line = try? await AppleIntelligenceService.whyItFits(prompt: prompt), !line.isEmpty {
+                if let line = try? await AppleIntelligenceService.whyItFits(prompt: prompt), !line.isEmpty,
+                   !FitScorer.whyNamesHerOwn(line, project: projectText, shelf: fit.candidate.text) {
                     why = line
                 }
             }

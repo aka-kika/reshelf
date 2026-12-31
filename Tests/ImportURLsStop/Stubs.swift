@@ -1,3 +1,4 @@
+import SwiftUI
 import Foundation
 import SwiftData
 
@@ -33,4 +34,8 @@ enum CatalogCaptureIntelligenceService {
 
 enum IconFetcher {
     static func fetch(for project: ToolProject, in context: ModelContext) {}
+}
+
+extension View {
+    func mainButton() -> some View { self }
 }

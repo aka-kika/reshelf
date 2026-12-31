@@ -52,7 +52,7 @@ struct EditProjectSheet: View {
                     .buttonStyle(.borderless)
                     .font(.system(size: 13))
                 Button("Save") { saveChanges() }
-                    .buttonStyle(.borderedProminent)
+                    .mainButton()
                     .controlSize(.small)
                     .font(.system(size: 13))
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -201,7 +201,7 @@ struct EditProjectSheet: View {
         project.tags = tagsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         project.useCases = useCasesText.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         project.notes = notes.trimmingCharacters(in: .whitespaces)
-        project.personalNote = personalNote.trimmingCharacters(in: .whitespaces)
+        project.personalNote = personalNote.trimmingCharacters(in: .whitespacesAndNewlines)
         project.stars = stars.trimmingCharacters(in: .whitespaces)
         project.license = license.trimmingCharacters(in: .whitespaces)
         project.isLocalFirst = isLocalFirst

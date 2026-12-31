@@ -96,6 +96,11 @@ final class ToolProject {
 
     var isUsed: Bool { !usedIn.isEmpty }
 
+    /// Why she saved it, without the spaces and line breaks around it. Empty
+    /// means no note: one erased down to a line break still showed the note
+    /// mark (Kika, 31 Dec).
+    var whySaved: String { personalNote.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     /// Whether it is used in this project of hers (by name, any case).
     func isUsed(in project: String) -> Bool {
         usedIn.contains { $0.caseInsensitiveCompare(project) == .orderedSame }

@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/signed%20%26%20notarized-Developer%20ID-4c1" alt="signed and notarized with a Developer ID">
   <img src="https://img.shields.io/badge/auto--update-Sparkle-orange" alt="updates through Sparkle">
   <img src="https://img.shields.io/badge/AI-on--device%20only-8a63d2" alt="AI runs on-device only">
-  <a href="https://github.com/aka-kika/reshelf/releases/latest"><img src="https://img.shields.io/badge/version-1.20.0-1f8fff" alt="version 1.20.0"></a>
+  <a href="https://github.com/aka-kika/reshelf/releases/latest"><img src="https://img.shields.io/badge/version-1.21.0-1f8fff" alt="version 1.21.0"></a>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license: MIT">
 </p>
 
@@ -234,7 +234,7 @@ I kept finding great open-source repos in browser tabs, GitHub stars and links I
 
 ## Release
 
-Releases are signed, notarized universal DMGs on the [Releases](https://github.com/aka-kika/reshelf/releases) page; notes per version are in [CHANGELOG.md](CHANGELOG.md) and [docs/release-notes/](docs/release-notes/). The newest is 1.20.0.
+Releases are signed, notarized universal DMGs on the [Releases](https://github.com/aka-kika/reshelf/releases) page; notes per version are in [CHANGELOG.md](CHANGELOG.md) and [docs/release-notes/](docs/release-notes/). The newest is 1.21.0.
 
 ## Contributing
 

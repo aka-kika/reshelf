@@ -40,7 +40,7 @@ enum DuplicateMerge {
         case .collector: score += 2000
         case .yardSale: score += 1000
         }
-        if !p.personalNote.isEmpty { score += 60 }
+        if !p.whySaved.isEmpty { score += 60 }
         if !p.notes.isEmpty { score += 50 }
         if p.folderID != nil { score += 40 }
         score += min(p.tags.count, 20)

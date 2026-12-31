@@ -353,6 +353,26 @@ enum FitScorer {
         guard !scored.sharedTerms.isEmpty else { return "Close to your project overall." }
         return "Shares: " + scored.sharedTerms.joined(separator: ", ")
     }
+
+    /// The why line names a feature of her own project as the shelf repo's
+    /// (31 Dec: tack and Lotion "with a one click Pull", reshelf's own): seven
+    /// or more words in a row from her text, near the start, that the shelf
+    /// repo's text does not have. Later in the line her words are fine: that
+    /// part says what the feature would do for her.
+    static func whyNamesHerOwn(_ why: String, project: String, shelf: String) -> Bool {
+        let words = plainWords(why)
+        let hers = " " + plainWords(project).joined(separator: " ") + " "
+        let theirs = " " + plainWords(shelf).joined(separator: " ") + " "
+        for start in 0..<min(12, max(0, words.count - 6)) {
+            let run = " " + words[start..<start + 7].joined(separator: " ") + " "
+            if hers.contains(run), !theirs.contains(run) { return true }
+        }
+        return false
+    }
+
+    private static func plainWords(_ text: String) -> [String] {
+        text.lowercased().split { !($0.isLetter || $0.isNumber) }.map(String.init)
+    }
 }
 
 /// New Fits (round 2, Kika: "it should not reanalyze all, it should
