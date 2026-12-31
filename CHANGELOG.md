@@ -11,6 +11,10 @@ All notable changes to **reshelf** are documented here. This project follows
 
 ## [1.21.0] — 2026-12-31
 
+### Important
+- **Your GitHub token stays in the Keychain.** macOS's own cache of web answers also saved it, as plain text, in reshelf's folder under `~/Library/Caches` on your Mac. reshelf no longer uses that cache for GitHub, and deletes the old one the first time this version opens. If you want to be extra safe, make a new token on GitHub and delete the old one.
+- **"Create a read-only token" opens the right GitHub page,** filled in: read-only, for one year. It opened the page for older tokens, where the box for private repos gives full control of them.
+
 ### Changed
 - **Refresh Info asks GitHub "did it change?" for the whole shelf.** With a token, a repo that did not change no longer counts toward GitHub's hourly limit. Before, that worked only for the last few hundred repos asked about. Idea from gitdrive.
 - **The Collector has its own icon:** a jar of finds, drawn for reshelf (it was a cabinet).
@@ -22,8 +26,6 @@ All notable changes to **reshelf** are documented here. This project follows
 - **A mark for your notes in the list:** a repo with a Why I Saved This note shows small lines after its name; hold the pointer on them to read the note.
 
 ### Fixed
-- **Your GitHub token stays in the Keychain.** macOS's own cache of web answers also saved it, as plain text, in reshelf's folder under `~/Library/Caches` on your Mac. reshelf no longer uses that cache for GitHub, and deletes the old one the first time this version opens. If you want to be extra safe, make a new token on GitHub and delete the old one.
-- **"Create a read-only token" opens the right GitHub page,** filled in: read-only, for one year. It opened the page for older tokens, where the box for private repos gives full control of them.
 - **The sidebar slides open.** On macOS 27 it slid closed but came back in one jump; now it moves both ways, like the details panel. With Reduce Motion on it changes at once.
 - **An erased note is gone.** A note erased down to a line break still showed the note mark. Notes are now saved without the spaces and line breaks around them. Restore from Backup and Remove Duplicate Repos follow the same rule.
 - **Why it fits names the other repo's feature, not yours.** Some reasons described your own project (a "one-click Pull" for a notes app). New reasons no longer see your README, and a saved one that repeats it is written again the next time New Fits finds something new, or with Analyze All Fits.
